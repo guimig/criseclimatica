@@ -212,7 +212,7 @@ function renderSummary() {
     if(!el(name+'-value'))continue;
     const stats=typeof WeatherSynthesis!=='undefined'?WeatherSynthesis.currentStats(data?.synthesis,field):null;
     const peak=field==='gust_kmh'?(data?.synthesis?.signals||[]).filter(r=>r.support==='five_minute_peak'&&r.variable===field&&Date.now()<Date.parse(r.valid_until)).sort((a,b)=>b.value-a.value)[0]:null;
-    updateMetric(name,stats?num(field==='gust_kmh'?stats.max:stats.median)+' '+unit:'—',(stats?`${stats.count} ${stats.count===1?'estação':'estações'} · ${compactTime(stats.members[0].end_at)}`:field==='temperature_c'&&data?.synthesis?.observations?.some(r=>r.variable===field&&r.instrument_quality==='unknown'&&Date.now()<Date.parse(r.valid_until))?'Leitura local sem qualidade confirmada':'Sem leitura recente')+(peak?' · pico IFC: '+num(peak.value)+' km/h':''));
+    updateMetric(name,stats?num(field==='gust_kmh'?stats.max:stats.median)+' '+unit:'—',(stats?`${stats.count} ${stats.count===1?'estação':'estações'} · ${compactTime(stats.members[0].end_at)}`:field==='temperature_c'&&typeof WeatherSynthesis!=='undefined'&&WeatherSynthesis.unconfirmedLocal?.(data?.synthesis,field).length?'Leitura local sem qualidade confirmada':'Sem leitura recente')+(peak?' · pico IFC: '+num(peak.value)+' km/h':''));
 
   }
   const daily=dailyForecast(data),label=el('temperature-label');if(label)label.textContent='MÁXIMA · PRÓX. 24 H';

@@ -115,6 +115,8 @@ class MultisourceTests(unittest.TestCase):
         rows,_=local_observations({},c,{},STAMP)
         self.assertEqual(statistics(rows,'temperature_c',STAMP)['mean'],20)
         self.assertEqual(statistics(rows,'gust_kmh',STAMP)['mean'],50)
+        misleading=evidence('other','ifc-araquari','temperature_c',23,STAMP,unit='°C')
+        self.assertEqual(statistics([misleading],'temperature_c',STAMP)['station_count'],0)
         c['metrics']['temperature']['latest']['instrument_quality']='rejected'
         rows,rejected=local_observations({},c,{},STAMP)
         self.assertFalse(any(r['variable']=='temperature_c' for r in rows))

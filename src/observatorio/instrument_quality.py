@@ -12,7 +12,8 @@ def quality(point, key):
 
 
 def statistical_eligible(row):
-    return (row.get('source') != 'ifc' or row.get('variable') not in THERMO_VARIABLES
+    campus = row.get('source') == 'ifc' or row.get('station') == 'ifc-araquari'
+    return (not campus or row.get('variable') not in THERMO_VARIABLES
             or quality(row, row['variable']) == 'confirmed')
 
 
