@@ -604,3 +604,14 @@
   .essential-page #theme-toggle { padding-inline: var(--space-1); }
   .essential-page .telegram-link { padding-inline: var(--space-1); }
 }
+
+/* C09: information coverage is separate from hazard colour. */
+.essential-page .level-coverage { margin: 6px 0 12px; color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1.45; }
+.essential-page .level-coverage[data-coverage="limited"], .essential-page .level-coverage[data-coverage="stale"] { color: var(--warning); }
+.essential-page .operational-panel { min-width: 0; padding: 12px; }
+.essential-page .operational-table-wrap { width: 100%; max-width: 100%; max-height: 29rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.essential-page .operational-table { width: 100%; border-collapse: collapse; min-width: 570px; color: var(--ink); font-size: 13px; line-height: 1.45; }
+.essential-page .operational-table th, .essential-page .operational-table td { padding: 9px 11px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+.essential-page .operational-table thead th { position: sticky; top: 0; background: var(--surface-soft); z-index: 1; }
+.essential-page .operational-table td small { display: block; color: var(--muted); margin-top: 3px; }
+.essential-page .operational-table-wrap:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
