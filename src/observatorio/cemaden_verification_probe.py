@@ -12,7 +12,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .analysis import iso, moment, valid_number
+from .analysis import iso, valid_number
+from .cemaden import _timestamp as ped_timestamp
 from .forecast_verification import STATIONS
 from .cemaden_rate import PedRateLimiter
 
@@ -70,13 +71,18 @@ def collect_pages(call, start, target):
         page_rows=data['data']
         if len(rows)+len(page_rows)>MAX_ROWS:
             raise ProbeError('too_many_rows')
+        # Scroll IDs may be reused by the service. Detect a repeated page,
+        # not a repeated cursor, and keep the hard page limit.
+        signature=json.dumps(page_rows,sort_keys=True,separators=(',',':'))
+        if page_rows and signature in seen:
+            return rows, False, page+1
+        seen.add(signature)
         rows.extend(page_rows)
         scroll=data.get('scroll')
         if not page_rows or not scroll:
             return rows, True, page+1
-        if not isinstance(scroll,str) or len(scroll)>2048 or scroll in seen:
+        if not isinstance(scroll,str) or len(scroll)>2048:
             return rows, False, page+1
-        seen.add(scroll)
         path=PAGE;args={'scroll':scroll}
     return rows, False, MAX_PAGES
 
@@ -105,7 +111,8 @@ def summarize(target, aggregates, raw, complete):
         code=row.get('codestacao')
         if code not in stations or row.get('uf')!='SC' or row.get('id_sensor')!=10:
             continue
-        t=moment(row.get('datahora'))
+        # PED documents naive UTC clocks; use the existing provider parser.
+        t=ped_timestamp(row.get('datahora'))
         if not t or not start<=t<=target or not valid_number(row.get('valor'),0,500):
             continue
         quality=row.get('qualificacao')

@@ -44,8 +44,10 @@ def main():
     if not token:
         print('Cemaden historical probe: not configured')
         return 1
-    print('Cemaden historical probe: '+json.dumps(probe(targets,token),separators=(',',':')))
-    return 0
+    result=probe(targets,token)
+    print('Cemaden historical probe: '+json.dumps(result,separators=(',',':')))
+    complete=len(result)==2 and all(row.get('aggregate_status')=='response' and row.get('raw_status')=='complete' for row in result)
+    return 0 if complete else 1
 
 
 if __name__=='__main__':

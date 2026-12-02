@@ -11,7 +11,7 @@ CODE=STATIONS[0]
 
 
 def raw(t,value=0,code=CODE,quality='0000'):
-    return {'codestacao':code,'uf':'SC','id_sensor':10,'datahora':t.isoformat(),'valor':value,'qualificacao':quality}
+    return {'codestacao':code,'uf':'SC','id_sensor':10,'datahora':t.strftime('%Y-%m-%d %H:%M'),'valor':value,'qualificacao':quality}
 
 
 class HistoricalProbeTests(unittest.TestCase):
@@ -40,8 +40,10 @@ class HistoricalProbeTests(unittest.TestCase):
         rows,complete,n=collect_pages(call,TARGET-timedelta(hours=1),TARGET)
         self.assertEqual((len(rows),complete,n),(1,True,2))
         self.assertEqual(call.call_args_list[1].args,(PAGE,{'scroll':'1'}))
-        call=Mock(side_effect=[{'data':[raw(TARGET)],'scroll':str(i)} for i in range(3)])
+        call=Mock(side_effect=[{'data':[raw(TARGET-timedelta(minutes=10*i))],'scroll':'same'} for i in range(3)])
         self.assertEqual(collect_pages(call,TARGET-timedelta(hours=1),TARGET)[1:],(False,3))
+        call=Mock(side_effect=[{'data':[raw(TARGET)],'scroll':'same'},{'data':[raw(TARGET-timedelta(minutes=10))],'scroll':'same'},{'data':[],'scroll':'same'}])
+        self.assertEqual(collect_pages(call,TARGET-timedelta(hours=1),TARGET)[1:],(True,3))
 
     def test_exact_local_parameters_and_stop_on_rate_limit(self):
         def fetch(path,token,args):
