@@ -15,8 +15,8 @@ Araquari é o foco; preservar GitHub Pages, atualização de 30 minutos, quatro 
 
 | Ciclo | Prioridade | Entrega/aceite | Estado inicial |
 | --- | --- | --- | --- |
-| C01 | P0 | Diagnóstico por fonte, requisitos ausentes, histórico diário limitado, contrato e validação | Código no PR; CI/produção a confirmar |
-| C02 | P0 | Causas das lacunas IFC, sondagem bruta/agregada, flags, recuperação sem afrouxar critérios | Pendente |
+| C01 | P0 | Diagnóstico por fonte, requisitos ausentes, histórico diário limitado, contrato e validação | PR #76 integrado; 480 testes aprovados; primeira publicação real a verificar |
+| C02 | P0 | Causas das lacunas IFC, sondagem bruta/agregada, flags, recuperação sem afrouxar critérios | Código e testes no PR; produção e diagnóstico da origem pendentes |
 | C03 | P0 | Suficiência separada do risco, expiração e interpretação textual sem falsa normalidade | Pendente |
 | C04 | P1 | Recuperar fontes oficiais, ou documentar bloqueios legítimos | Pendente |
 | C05 | P1 | Equivalência temporal/espacial e elegibilidade observacional | Pendente |
@@ -31,3 +31,11 @@ Araquari é o foco; preservar GitHub Pages, atualização de 30 minutos, quatro 
 `data/system_health.json`: diagnóstico operacional, 18 produtos, status originais normalizados, relógio de avaliação distinto do relógio de tentativa quando informado pela fonte, última consulta bem-sucedida conhecida, referência original e idade quando disponíveis, cobertura de produtos quantificáveis, sequência de publicações com falha, requisitos faltantes do classificador final. Históricos de 30 dias locais agregados por fonte e status; contam publicações, não chamadas HTTP. Limite de 350 kB. Sem dados brutos ou mensagens de erro externas. Fixture não alimenta histórico operacional. Perda do histórico diagnóstico é explicitamente marcada, sem bloquear as demais fontes. Ainda não mede latência individual ou comprova a origem de falhas de rede; complementar em C02/C04/C07. Interface em C09, acesso direto ao JSON após implantação.
 
 Próxima etapa: confirmar CI e publicação do PR C01, verificar JSON e nível final no log; depois C02 com sondagem de limites e lacunas, flags e diagnósticos específicos. Reversão: revert do commit do ciclo, sem apagar histórico meteorológico; arquivo diagnóstico é aditivo.
+
+## C02 — recuperação e diagnóstico instrumental (02/12/2026)
+
+- C01: PR #76 integrado em a43777a, [CI](https://github.com/guimig/criseclimatica/actions/runs/46918835900) aprovou 480 testes Python, JS e build sintético. [Publicação iniciada](https://github.com/guimig/criseclimatica/actions/runs/46919355048), ainda não certificada ao preparar este ciclo.
+- Sondagem real do CI às 12h48 BRT: última amostra original retornada 10h30m27s BRT; cadência predominante 5 s entre amostras consecutivas, mas lacunas e agregados com 1–60 amostras por bloco. Rain_increment e bme_cal_ok sem amostras; rain_total, rain_daily e rain_suspects_total presentes. Flags bme_stale/humidity_valid/bme_consec_fails exibiram períodos explícitos de invalidade; não se confunde falta de calibração confirmada com falha comprovada. Atraso observado pode depender da transmissão ou recuperação na API; não prova causa física.
+- Diagnóstico: contagens, limites atingidos, primeiro/último timestamp, maior lacuna, margens e idade por chave; sem armazenar telemetria bruta. Sondagem com mesmo período/limites 300 e 1000 e duas metades para separar truncamento de ausência de dados.
+- Correção: flag de suspeita ausente não é mudança comprovada. Falta de evidência continua impedindo validação do bloco, mas pode ser recuperada; mudanças observadas continuam com veto duro. Vetos antigos combinados preservados por prudência. Uma consulta de reparo existente pode recuperar até três lacunas elegíveis adjacentes sem aumentar teto de chamadas ou enfraquecer critérios. Flags termohigrométricas agora registram ausências e negatividades individualmente.
+- Próximo: confirmar CI, logs da sondagem segmentada, merge e primeira publicação. Verificar resultado real C01/C02. Persistindo atraso/flags ausentes, encaminhar aos responsáveis pela estação para diagnóstico de firmware, transmissão e calibração. C03: rever expiração de avisos de validade incerta e negações por cláusula, separar suficiência da classificação sem mudar regras institucionais. Reversão: revert do commit C02; formato atual é aditivo, histórico de vetos permanece.

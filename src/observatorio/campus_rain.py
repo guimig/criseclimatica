@@ -416,15 +416,19 @@ def quality_flags(raw, start, end, limit):
 
 def apply_quality(metrics, flags):
     summary={"status":"available" if any(flags.values()) else "unavailable",
-             "flags":{},"rejected":{},"unknown":{},"confirmed":{},"rejected_bins":{}}
+             "flags":{},"rejected":{},"unknown":{},"confirmed":{},"rejected_bins":{},
+             "missing_flags":{},"negative_flags":{}}
     for key,rows in flags.items():
         t=max(rows,default=None)
         summary["flags"][key]={"bins":len(rows),"latest":rows[t] if t is not None else None,
-                              "time":iso(datetime.fromtimestamp(t/1000,timezone.utc)) if t is not None else None}
+                              "time":iso(datetime.fromtimestamp(t/1000,timezone.utc)) if t is not None else None,
+                              "positive_bins":sum(v==FLAGS[key] for v in rows.values()),
+                              "negative_bins":sum(v!=FLAGS[key] for v in rows.values())}
     for key,requirements in AFFECTED.items():
         if key not in metrics:continue
         rejected, unknown, confirmed=0,0,0
         blocked=set()
+        missing_counts={f:0 for f in requirements};negative_counts={f:0 for f in requirements}
         def usable(p):
             nonlocal rejected,unknown,confirmed
             if not p:return False
@@ -432,6 +436,9 @@ def apply_quality(metrics, flags):
             if not t:return False
             t=int(t.timestamp()*1000)//STEP*STEP
             values=[flags.get(f,{}).get(t) for f in requirements]
+            for f,v in zip(requirements,values):
+                if v is None:missing_counts[f]+=1
+                elif v!=FLAGS[f]:negative_counts[f]+=1
             if any(v is not None and v!=FLAGS[f] for f,v in zip(requirements,values)):
                 rejected+=1;blocked.add(t);return False
             if any(v is None for v in values):unknown+=1
@@ -443,7 +450,41 @@ def apply_quality(metrics, flags):
             m["latest"]=None;m["fresh_at_collection"]=False
         summary["rejected"][key]=rejected;summary["unknown"][key]=unknown;summary["confirmed"][key]=confirmed
         summary["rejected_bins"][key]=[iso(datetime.fromtimestamp(t/1000,timezone.utc)) for t in sorted(blocked)]
+        summary["missing_flags"][key]=missing_counts
+        summary["negative_flags"][key]=negative_counts
     return summary
+
+
+def raw_query_diagnostics(raw, start, end, now, limit, *, failed=False):
+    """Describe source clocks and continuity without publishing raw telemetry."""
+    fields = {}
+    for key in ("rain_total", "rain_daily", "rain_suspects_total", "rain_increment"):
+        rows = raw.get(key, [])
+        shape_ok = isinstance(rows, list)
+        times = sorted({r["ts"] for r in rows if isinstance(r, dict)
+                        and type(r.get("ts")) is int and start <= r["ts"] <= end}) if shape_ok else []
+        first, last = (times[0], times[-1]) if times else (None, None)
+        fields[key] = {
+            "returned_rows": len(rows) if shape_ok else None,
+            "unique_in_window": len(times),
+            "limit_reached": shape_ok and len(rows) >= limit,
+            "first_at": iso(datetime.fromtimestamp(first/1000, timezone.utc)) if first is not None else None,
+            "last_at": iso(datetime.fromtimestamp(last/1000, timezone.utc)) if last is not None else None,
+            "leading_gap_seconds": round((first-start)/1000, 1) if first is not None else None,
+            "trailing_gap_seconds": round((end-last)/1000, 1) if last is not None else None,
+            "largest_internal_gap_seconds": round(max((b-a for a,b in zip(times,times[1:])), default=0)/1000, 1) if len(times)>1 else None,
+            "latest_age_minutes": round((now.timestamp()*1000-last)/60000, 2) if last is not None else None,
+        }
+    total = fields["rain_total"]
+    suspects = fields["rain_suspects_total"]
+    return {
+        "outcome": "query_failed" if failed else "no_total_samples" if not total["unique_in_window"]
+                   else "missing_suspect_samples" if not suspects["unique_in_window"] else "response",
+        "requested_start_at": iso(datetime.fromtimestamp(start/1000, timezone.utc)),
+        "requested_end_at": iso(datetime.fromtimestamp(end/1000, timezone.utc)),
+        "requested_limit": limit, "fields": fields,
+        "note": "Returned timestamps only; missing samples do not prove equipment failure or zero rainfall.",
+    }
 
 
 def raw_rain(raw, start, end, now):
@@ -467,6 +508,7 @@ def raw_rain(raw, start, end, now):
     d={"retrieval_method":"bounded_raw_pairs","total_samples":len(total),"suspect_samples":len(suspects),
        "increment_samples":len(increment),"unit_evidence":{"documented_unit":TOTAL_UNIT,"status":"documented_mm"},
        "accepted_bins":0,"increment_checked_bins":0,"rejected":{}}
+    d["query"]=raw_query_diagnostics(raw,start,end,now,RAW_LIMIT)
     result["diagnostics"]=d
     result["rejected_intervals"]=[]
     result["counter_bridges"]=[]
@@ -491,8 +533,13 @@ def raw_rain(raw, start, end, now):
         if any(sub[0]<=x<=sub[-1] for k in ("rain_total","rain_suspects_total","rain_daily","rain_increment") for x in conflicts_by_key.get(k,set())):
             reject("raw_conflict");continue
         gap=any(y-x>RAW_MAX_GAP_MS for x,y in zip(sub,sub[1:]))
-        if any(x not in suspects for x in sub) or any(suspects[x]!=suspects[sub[0]] for x in sub):
-            reject("suspect_counter_changed_or_missing");continue
+        # Absence of a flag is not proof of a counter change. Only a
+        # witnessed change is a persistent veto; missing evidence can be recovered.
+        observed_suspects={suspects[x] for x in sub if x in suspects}
+        if len(observed_suspects)>1:
+            reject("suspect_counter_changed");continue
+        if any(x not in suspects for x in sub):
+            reject("suspect_counter_missing");continue
         if any(total[y]<total[x] for x,y in zip(sub,sub[1:])):
             reject("counter_reset_or_decrease");continue
         delta=total[sub[-1]]-total[sub[0]]
@@ -562,7 +609,7 @@ def collect_rain(requester,token,telemetry,now,previous=None,*,budget_seconds=RE
                    raw_start,end,"NONE",RAW_LIMIT)
         raw=raw_rain(data,raw_start,end,now)
     except (SourceError,OSError,ValueError,TypeError,KeyError):
-        pass
+        raw["diagnostics"]["query"]=raw_query_diagnostics({},raw_start,end,now,RAW_LIMIT,failed=True)
     reconcile(records,blocked,raw,now_ms)
     bridges=merge_bridges(previous.get("counter_bridges",[]),raw.get("counter_bridges",[]),records,blocked,now_ms)
     initial=not attempts
@@ -570,8 +617,9 @@ def collect_rain(requester,token,telemetry,now,previous=None,*,budget_seconds=RE
     # on older aggregate chunks. Raw gaps require original evidence; hard vetoes
     # remain permanent. Bound each repair to a small query and the shared budget.
     raw_repairs=missing_repairs=0
+    repaired_targets=0
     def repair_recent():
-        nonlocal raw_repairs,missing_repairs,bridges
+        nonlocal raw_repairs,missing_repairs,bridges,repaired_targets
         if raw_repairs+missing_repairs>=MAX_RAW_REPAIRS or monotonic()-started>=budget_seconds:
             return
         floor=max(end-RAW_REPAIR_HOURS*3600000,min(list(records)+list(blocked),default=end))
@@ -583,18 +631,20 @@ def collect_rain(requester,token,telemetry,now,previous=None,*,budget_seconds=RE
         t=max(candidates,key=lambda t:(blocked.get(t)=="raw_gap",t))
         if blocked.get(t)=="raw_gap":raw_repairs+=1
         else:missing_repairs+=1
-        attempts[str(t)]=now_ms
+        # The existing 15-minute request can repair up to three adjacent
+        # eligible gaps. Never overwrite a previously validated interval or a hard veto.
+        targets={x for x in candidates if t-STEP<=x<=t+STEP}
+        for x in targets:attempts[str(x)]=now_ms
+        target_times={iso(datetime.fromtimestamp(x/1000,timezone.utc)) for x in targets}
         try:
             data=query(requester,token,telemetry,("rain_total","rain_daily","rain_suspects_total","rain_increment"),
                        t-2*STEP,min(end,t+STEP),"NONE",RAW_LIMIT)
             repair=raw_rain(data,t-2*STEP,min(end,t+STEP),now)
-            # The surrounding readings only establish boundaries. Reconcile the
-            # requested gap, not unrelated archived intervals.
-            target=iso(datetime.fromtimestamp(t/1000,timezone.utc))
-            repair["intervals"]=[r for r in repair.get("intervals",[]) if r["time"]==target]
-            repair["rejected_intervals"]=[r for r in repair.get("rejected_intervals",[]) if r["time"]==target]
+            repair["intervals"]=[r for r in repair.get("intervals",[]) if r["time"] in target_times]
+            repair["rejected_intervals"]=[r for r in repair.get("rejected_intervals",[]) if r["time"] in target_times]
             reconcile(records,blocked,repair,now_ms)
-            bridges=merge_bridges(bridges,[r for r in repair.get("counter_bridges",[]) if r["time"]==target],records,blocked,now_ms)
+            repaired_targets+=sum(x in records and records[x][1]==RAW_QUALITY for x in targets)
+            bridges=merge_bridges(bridges,[r for r in repair.get("counter_bridges",[]) if r["time"] in target_times],records,blocked,now_ms)
         except (SourceError,OSError,ValueError,TypeError,KeyError):
             pass
     repair_recent()
@@ -638,6 +688,7 @@ def collect_rain(requester,token,telemetry,now,previous=None,*,budget_seconds=RE
                            "recent_aggregate":recent["diagnostics"],
                            "historical_chunks_attempted":recovered,"historical_chunks_available":available,
                            "raw_gap_repairs_attempted":raw_repairs,"raw_missing_repairs_attempted":missing_repairs,
+                           "raw_repair_targets_recovered":repaired_targets,
                            "raw_bins":sum(q==RAW_QUALITY for _,q in records.values()),
                            "aggregate_bins":sum(q==AGG_QUALITY for _,q in records.values()),
                            "rejected_bins":len(blocked),"query_budget_seconds":budget_seconds}
