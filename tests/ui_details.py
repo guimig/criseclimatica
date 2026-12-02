@@ -107,6 +107,8 @@ def main():
                         panel.locator('details').evaluate_all("els=>els.forEach(el=>el.open=false)")
                 page.get_by_role('tab',name='Previsões',exact=True).click()
                 page.locator('#chart svg').wait_for()
+                hint=page.locator('.chart-panel .chart-hint').inner_text()
+                assert all(key in hint for key in ('Tab','setas','Enter','Esc')),hint
                 page.locator('#chart svg').focus();page.keyboard.press('Home')
                 assert page.locator('#detail-chart-tooltip').is_visible()
                 page.locator('#location-select').select_option('joinville')

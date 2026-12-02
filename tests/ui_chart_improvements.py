@@ -56,6 +56,9 @@ def check_tooltip_edges(page, width):
     """Moving right must neither shrink the tooltip nor escape the chart panel."""
     page.locator('#forecast-variable').select_option('gust_kmh')
     graph = page.locator('#forecast-plot svg')
+    for panel in ('#forecast-panel','#observed-panel'):
+        hint=page.locator(panel+' .chart-hint').inner_text()
+        assert all(key in hint for key in ('Tab','setas','Enter','Esc')),hint
     tooltip = page.locator('#forecast-tooltip')
     hit = graph.locator('[data-chart-hit]')
     hit.scroll_into_view_if_needed()
