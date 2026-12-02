@@ -5,6 +5,7 @@ from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from .analysis import iso, moment
+from .publication_cadence import summarize_cadence, validate_cadence
 
 KIND = "araquari_system_health_not_meteorological_risk"
 KEEP_DAYS = 30
@@ -205,6 +206,9 @@ def validate_product(data, stamp, *, fixture=False, classification=None):
                     or any(type(n) is not int or n < 1 for n in counts.values())
                     or sum(counts.values()) != count or "fixture_mode" in counts):
                 raise ValueError("Invalid system health daily counts")
+    # Legacy products before A08 lack cadence; the new producer always includes it.
+    if 'publication_cadence' in data:
+        validate_cadence(data['publication_cadence'],stamp,fixture=fixture)
     if classification is not None and data.get("risk") != risk_summary(classification, stamp):
         raise ValueError("System health risk differs from published classification")
 
@@ -257,6 +261,8 @@ def summarize(manifest, details, feeds, comparison, campus, classification, stam
         "schema_version": 1, "kind": KIND, "generated_at": stamp,
         "fixture_mode": fixture, "retention_days": KEEP_DAYS, "history_status": state,
         "sources": rows, "daily": daily, "risk": risk_summary(classification, stamp),
+        "publication_cadence": summarize_cadence(stamp,previous=previous if state=="continued" else None,
+                                      previous_unavailable=state=="previous_unavailable",fixture=fixture),
         "note": "Counts are published samples, not HTTP requests or continuous availability. Missing reference means no proven source clock; cached data do not renew success.",
     }
     validate_product(product, stamp, fixture=fixture, classification=classification)
