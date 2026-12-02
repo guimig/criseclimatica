@@ -19,6 +19,7 @@ from observatorio.cemaden_verification_probe import probe
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--target',action='append',required=True)
+    parser.add_argument('--raw-transport',choices=('paged','csv'),default='paged')
     args=parser.parse_args()
     now=datetime.now(timezone.utc)
     targets=[moment(v) for v in args.target]
@@ -44,9 +45,9 @@ def main():
     if not token:
         print('Cemaden historical probe: not configured')
         return 1
-    result=probe(targets,token)
+    result=probe(targets,token,raw_transport=args.raw_transport)
     print('Cemaden historical probe: '+json.dumps(result,separators=(',',':')))
-    complete=len(result)==2 and all(row.get('aggregate_status')=='response' and row.get('raw_status')=='complete' for row in result)
+    complete=len(result)==2 and all(row.get('aggregate_status')=='response' and row.get('raw_status') in ('complete','csv_response') for row in result)
     return 0 if complete else 1
 
 

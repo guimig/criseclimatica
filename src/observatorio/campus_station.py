@@ -210,6 +210,10 @@ def validate_product(feed: dict, *, fixture: bool = False) -> None:
                         or any(not isinstance(p["value"], (int, float)) or isinstance(p["value"], bool) for p in group)
                         or [p["time"] for p in group] != sorted(p["time"] for p in group)):
                     raise ValueError("Invalid campus reading")
+            from .instrument_quality import THERMO_METRICS
+            if key in THERMO_METRICS and "quality" in feed and any(
+                    p.get("instrument_quality") not in ("confirmed","unknown") for p in records):
+                raise ValueError("Missing or rejected IFC instrumental quality")
             last = metric.get("latest")
             fresh = bool(last and datetime.fromisoformat(last["time"].replace("Z", "+00:00")) >= now-timedelta(minutes=MAX_AGE_MINUTES))
             if metric.get("fresh_at_collection") is not fresh:

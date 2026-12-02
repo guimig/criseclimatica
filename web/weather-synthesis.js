@@ -7,8 +7,18 @@
   const date=v=>Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):'horário não informado';
   const live=(r,now)=>Number.isFinite(Date.parse(r?.valid_until))&&now<Date.parse(r.valid_until);
   function valid(data){return data?.schema_version===1&&data.kind==='araquari_multisource_weather_not_institutional_level'&&data.location_id==='araquari'&&Array.isArray(data.observations)&&Array.isArray(data.signals)&&Array.isArray(data.notices)&&Array.isArray(data.station_registry)&&data.formal_level===null;}
+  const thermoFields=new Set(['temperature_c','humidity_pct','pressure_hpa']);
+  const isCampus=r=>r?.source==='ifc'||r?.station==='ifc-araquari';
+  const thermoEligible=(r,field)=>!thermoFields.has(field)||!isCampus(r)||r.instrument_quality==='confirmed';
+  function unconfirmedLocal(data,field,now=Date.now()){
+    if(!thermoFields.has(field))return [];
+    return (Array.isArray(data?.observations)?data.observations:[]).filter(r=>isCampus(r)&&r.variable===field&&Number.isFinite(r.value)
+      &&r.instrument_quality!=='rejected'&&!thermoEligible(r,field)&&live(r,now)
+      &&Number.isFinite(Date.parse(r.end_at))&&Date.parse(r.end_at)<=now);
+  }
   function currentStats(data,field,now=Date.now()){
-    const rows=(data?.statistics?.[field]?.members||[]).filter(r=>live(r,now));
+    const members=data?.statistics?.[field]?.members;
+    const rows=(Array.isArray(members)?members:[]).filter(r=>live(r,now)&&Number.isFinite(r?.value)&&thermoEligible(r,field));
     if(!rows.length)return null;
     const values=rows.map(r=>r.value).sort((a,b)=>a-b),mid=Math.floor(values.length/2);
     return {members:rows,count:rows.length,mean:values.reduce((a,b)=>a+b,0)/values.length,median:values.length%2?values[mid]:(values[mid-1]+values[mid])/2,max:values.at(-1),min:values[0],unit:rows[0].unit};
@@ -246,6 +256,13 @@
       const field=fields.find(f=>currentStats(data,f,now)),stat=field?currentStats(data,field,now):null;
       if(stat){box.append(element('p','',`${detailed||name==='rain'?(fieldNames[field]||'Temperatura')+': ':''}${number(stat.median)} ${stat.unit}${stat.count>1?' · mediana':''}`),element('p','small',`${stat.count} ${stat.count>1?'estações':'estação'} · maior: ${number(stat.max)} ${stat.unit}`));}
       else box.append(element('p','small','Sem medição local comparável e atual.'));
+      if(name==='temperature'){
+        const context=unconfirmedLocal(data,'temperature_c',now);
+        if(context.length){
+          box.append(element('p','small','IFC Araquari: leitura local com qualidade instrumental não confirmada; fora das estatísticas.'));
+          if(detailed)for(const r of context.slice(0,1))box.append(element('p','small',number(r.value)+' '+r.unit+' · '+date(r.end_at)+' · somente contexto.'));
+        }
+      }
       const forecastFields={rain:['precipitation_mm'],wind:['wind_kmh','gust_kmh'],temperature:['temperature_c']}[name];
       const products=[...new Set(forecastFields.map(f=>data.selected_forecast?.sources_by_variable?.[f]).filter(r=>live(r,now)).map(r=>r.name+(r.retained_previous?' · consulta anterior válida':r.fallback?' · substituição ativa':'')))];
       if(detailed||!products.length)box.append(element('p','small',products.length?'Previsão horária: '+products.join('; '):'Sem previsão horária completa para esta variável.'));
@@ -274,7 +291,7 @@
     details.append(element('p','small','Rainha, Porto Grande, Centro e IFC Araquari têm igual importância. Cada variável participa quando há leitura compatível e válida. Chuva diária e acumulado móvel de 24 h permanecem separados.'));
     details.append(element('p','small','Epagri/Ciram e INMET têm igual relevância meteorológica. A norma institucional cita Epagri/Ciram; avisos INMET não são convertidos em níveis institucionais.'));
     details.append(element('p','small','As previsões contribuem pelos períodos e variáveis disponíveis, sem média de textos ou votação. ECMWF, GFS e seleção automática compartilham o provedor Open-Meteo.'));
-    for(const r of data.rejected||[])details.append(element('p','small',`${data.station_registry.find(s=>s.id===r.station)?.name||r.station} · ${r.variable}: ${r.reason==='simultaneous_temperature_humidity_zero'?'temperatura e umidade simultaneamente zeradas; possível falha do sensor':'leitura ausente, inválida ou vencida'}.`));
+    for(const r of data.rejected||[])details.append(element('p','small',`${data.station_registry.find(s=>s.id===r.station)?.name||r.station} · ${r.variable}: ${r.reason==='simultaneous_temperature_humidity_zero'?'temperatura e umidade simultaneamente zeradas; possível falha do sensor':r.reason==='instrument_quality_rejected'?'leitura rejeitada pelas flags instrumentais':'leitura ausente, inválida ou vencida'}.`));
     if(detailed){
       for(const r of data.regional_observations||[])if(live(r,now))details.append(element('p','small',`Contexto regional: ${r.name} · ${r.distance_km} km · ${number(r.value)} ${r.unit} · ${date(r.end_at)}. Não participa da média das quatro estações locais.`));
       for(const r of data.unit_inference||[])details.append(element('p','small',`Sensor ${r.sensor_id}: ${r.suggested_unit?'unidade provável '+r.suggested_unit:'unidade ainda ambígua'} · ${r.sample_count} leituras, ${r.nonzero_count} não nulas. Inferência não habilitada para limiares.`));
@@ -287,7 +304,7 @@
       target.append(history);
     }
   }
-  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,riskPublicationCurrent,hasPublicationPolicy,sourceLimitations,render};
+  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,riskPublicationCurrent,hasPublicationPolicy,sourceLimitations,render};
   const target=document.getElementById('weather-synthesis-detail');
   if(target){let data=null,version=null,loading=false;
     async function load(){if(loading)return;loading=true;try{

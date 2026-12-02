@@ -6,7 +6,11 @@ neither an aggregate nor an aligned candidate is admitted to forecast scores.
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
+import math
+import unicodedata
 from datetime import timedelta
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -21,6 +25,7 @@ BASE = 'https://sws.cemaden.gov.br/PED/rest/'
 ACCUM = 'pcds-acum/acumulados-historicos'
 RAW = 'pcds/pcds-dados-pg'
 PAGE = 'controle-paginacao/pagina'
+CSV = 'pcds/dados_rede'
 IBGE = '4201307'
 MAX_BYTES = 500_000
 MAX_PAGES = 3
@@ -37,25 +42,105 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def request(path, token, params):
-    if (path not in (ACCUM, RAW, PAGE) or not isinstance(token,str)
+    if (path not in (ACCUM, RAW, PAGE, CSV) or not isinstance(token,str)
             or not 1 <= len(token) <= 4096 or any(c.isspace() for c in token)):
         raise ProbeError('invalid_request')
     req = Request(BASE+path+'?'+urlencode(params),headers={
-        'token':token,'Accept':'application/json',
+        'token':token,'Accept':'text/csv' if path==CSV else 'application/json',
         'User-Agent':'criseclimatica/verification-probe (read-only)'})
     try:
         with build_opener(NoRedirect()).open(req,timeout=10) as response:
             if response.status != 200:
-                raise ProbeError('unexpected_status')
+                raise ProbeError(f'http_{response.status}')
             data=response.read(MAX_BYTES+1)
         if len(data)>MAX_BYTES:
             raise ProbeError('response_too_large')
-        return json.loads(data.decode('utf-8'))
+        return parse_csv(data) if path==CSV else json.loads(data.decode('utf-8'))
     except HTTPError as exc:
         raise ProbeError('access_restricted' if exc.code in (401,403)
-                         else 'rate_limited' if exc.code==429 else 'http_error') from None
+                         else 'rate_limited' if exc.code==429 else f'http_{exc.code}') from None
     except (URLError,OSError,UnicodeError,ValueError):
         raise ProbeError('unavailable_or_invalid_json') from None
+
+
+def _header(value):
+    return ''.join(c for c in unicodedata.normalize('NFKD',value.casefold())
+                   if c.isascii() and c.isalnum())
+
+
+def parse_csv(data):
+    """Legacy compatibility transport: recognize only explicit source columns.
+
+    Scope can be supplied by the documented, restrictive request filters if
+    omitted from CSV. Such rows are diagnostic only, not validated evidence.
+    Never log raw headers, values, cursors, or the CSV body.
+    """
+    try:
+        try:
+            text=data.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            text=data.decode('latin-1')
+        if not text.strip():
+            raise ProbeError('empty_csv')
+        dialect=csv.Sniffer().sniff(text.splitlines()[0],delimiters=';,\t')
+        reader=csv.DictReader(io.StringIO(text,newline=''),dialect=dialect)
+        fields={}
+        aliases={'codestacao':'codestacao','codigoestacao':'codestacao','codigo':'codestacao',
+                 'datahora':'datahora','valor':'valor','qualificacao':'qualificacao',
+                 'uf':'uf','idsensor':'id_sensor','sensor':'id_sensor',
+                 'codibge':'codibge','codigomunicipio':'codibge'}
+        for name in reader.fieldnames or []:
+            key=aliases.get(_header(name))
+            if not key:
+                continue
+            if key in fields:
+                raise ProbeError('ambiguous_csv_schema')
+            fields[key]=name
+        if not {'codestacao','datahora','valor'}.issubset(fields):
+            return {'status':'unrecognized_csv_schema','rows':[],
+                    'recognized_fields':sorted(fields),'scope_from_request':[]}
+        scope=[key for key in ('uf','id_sensor','codibge') if key not in fields]
+        rows=[]
+        invalid=0
+        count=0
+        for row in reader:
+            count+=1
+            if count>MAX_ROWS:
+                raise ProbeError('too_many_rows')
+            if None in row or any(row.get(v) is None for v in fields.values()):
+                invalid+=1;continue
+            values={k:row[v].strip() for k,v in fields.items()}
+            if values['codestacao'] not in STATIONS:
+                continue
+            if (values.get('uf','SC').upper()!='SC' or values.get('id_sensor','10')!='10'
+                    or values.get('codibge',IBGE)!=IBGE):
+                invalid+=1;continue
+            try:
+                number=float(values['valor'].replace(',','.'))
+                if not math.isfinite(number) or not 0<=number<=500 or not ped_timestamp(values['datahora']):
+                    raise ValueError
+            except (ValueError,TypeError,OverflowError):
+                invalid+=1;continue
+            rows.append({'codestacao':values['codestacao'],'datahora':values['datahora'],
+                         'valor':number,'uf':'SC','id_sensor':10,
+                         'qualificacao':values.get('qualificacao')})
+        return {'status':'csv_response' if not invalid else 'csv_response_with_invalid_rows',
+                'rows':rows,'recognized_fields':sorted(fields),'scope_from_request':scope,
+                'returned_rows':count,'invalid_rows':invalid}
+    except csv.Error:
+        raise ProbeError('invalid_csv') from None
+
+
+def collect_csv(call,start,target):
+    data=call(CSV,{'rede':'11','uf':'SC','municipio':IBGE,'sensor':'10',
+                   'inicio':start.strftime('%Y%m%d%H%M'),'fim':target.strftime('%Y%m%d%H%M')})
+    if not isinstance(data,dict) or not isinstance(data.get('rows'),list):
+        raise ProbeError('invalid_csv_contract')
+    rows=data['rows']
+    meta={k:v for k,v in data.items() if k!='rows'}
+    # A complete CSV response is not a complete hour of measurements.
+    # Even a plausible sum remains outside the forecast evaluator.
+    return rows,data.get('status')=='csv_response',meta
 
 
 def collect_pages(call, start, target):
@@ -147,7 +232,9 @@ def summarize(target, aggregates, raw, complete):
     return result
 
 
-def probe(targets, token, *, fetch=request, limiter=None):
+def probe(targets, token, *, fetch=request, limiter=None, raw_transport='paged'):
+    if raw_transport not in ('paged','csv'):
+        raise ValueError('Unknown historical transport')
     if len(targets)!=2 or len(set(targets))!=2 or any(t.minute or t.second or t.microsecond or t.utcoffset()!=timedelta(0) for t in targets):
         raise ValueError('Exactly two distinct UTC hourly endpoints required')
     limiter=limiter or PedRateLimiter(limit=9,window=61)
@@ -156,7 +243,7 @@ def probe(targets, token, *, fetch=request, limiter=None):
         return fetch(path,token,args)
     output=[]
     for target in targets:
-        result={'target_at':iso(target),'kind':'diagnostic_not_verified_observation'}
+        result={'target_at':iso(target),'kind':'diagnostic_not_verified_observation','raw_transport':raw_transport}
         try:
             aggregates=call(ACCUM,{'codibge':IBGE,'data':target.strftime('%Y%m%d%H%M'),'formato':'JSON'})
             if not isinstance(aggregates,list) or len(aggregates)>300:
@@ -167,8 +254,12 @@ def probe(targets, token, *, fetch=request, limiter=None):
             if str(exc) in ('access_restricted','rate_limited'):
                 output.append(result);break
         try:
-            raw,complete,pages=collect_pages(call,target-timedelta(hours=1),target)
-            result.update(raw_status='complete' if complete else 'bounded_incomplete',raw_pages=pages)
+            if raw_transport=='csv':
+                raw,complete,metadata=collect_csv(call,target-timedelta(hours=1),target)
+                result.update(raw_status=metadata.get('status'),raw_pages=None,csv_diagnostics=metadata)
+            else:
+                raw,complete,pages=collect_pages(call,target-timedelta(hours=1),target)
+                result.update(raw_status='complete' if complete else 'bounded_incomplete',raw_pages=pages)
         except ProbeError as exc:
             raw=[];complete=False;result.update(raw_status=str(exc),raw_pages=None)
             if str(exc) in ('access_restricted','rate_limited'):
