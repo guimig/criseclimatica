@@ -65,7 +65,10 @@ class VerificationTests(unittest.TestCase):
         b=summarize({}, {'records':observations},iso(later),previous=prior)
         m=next(m for m in b['metrics'] if m['horizon_hours']==24 and m['station']==STATIONS[0] and m['variable']=='precipitation_mm')
         self.assertEqual((m['matched'],m['mae'],m['bias'],m['rmse']),(10,2,2,2))
-        expired=summarize({}, {},iso(later+timedelta(days=8)),previous=b)
+        # Retention is measured by target, not capture or evaluation date.
+        later_target=max(r['target_at'] for r in b['captures'])
+        from observatorio.analysis import moment
+        expired=summarize({}, {},iso(moment(later_target)+timedelta(days=7,seconds=1)),previous=b)
         self.assertEqual(expired['captures'],[])
 
     def test_lost_or_invalid_history_is_explicit(self):

@@ -1,6 +1,7 @@
 """Bounded retrospective point comparisons, never a model ranking or alert."""
 from __future__ import annotations
 
+from bisect import bisect_left
 from datetime import timedelta
 from math import sqrt
 from .analysis import hourly_bins, iso, moment, valid_number
@@ -77,6 +78,9 @@ def _eligible_observations(records, conflicts, now):
 
 def _score(captures, records, conflicts, now):
     observations = _eligible_observations(records, conflicts, now)
+    temperature_times = {s:sorted((moment(t), v) for (station,f,t),v in observations.items()
+                                 if station==s and f=='temperature_c') for s in STATIONS}
+    temperature_clocks = {s:[t for t,_ in points] for s,points in temperature_times.items()}
     groups = {}
     for capture in captures:
         target = moment(capture['target_at'])
@@ -93,10 +97,11 @@ def _score(captures, records, conflicts, now):
                 if field == 'precipitation_mm':
                     observed = observations.get((station, obs_field, iso(target)))
                 else:
-                    options = [(abs((moment(t)-target).total_seconds()), t, v)
-                               for (s,f,t),v in observations.items() if s == station and f == obs_field
-                               and abs((moment(t)-target).total_seconds()) <= 300]
-                    observed = min(options)[2] if options else None
+                    points=temperature_times[station]
+                    i=bisect_left(temperature_clocks[station],target)
+                    options=[(abs((t-target).total_seconds()),t,v) for t,v in points[max(i-1,0):i+1]
+                             if abs((t-target).total_seconds())<=300]
+                    observed=min(options)[2] if options else None
                 if observed is None:
                     group['missing_observation'] += 1; continue
                 group['errors'].append(forecast-observed)
