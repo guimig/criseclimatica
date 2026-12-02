@@ -11,6 +11,9 @@ from .open_meteo import URL
 
 KIND = 'araquari_comparable_forecasts_not_probability'
 ARCHIVE_KIND = 'araquari_forecasts_saved_before_verification'
+RECOVERY_HOURS = 9
+RECOVERY_BUCKET_MINUTES = 30
+MAX_RECOVERY_PUBLICATIONS = 2*(RECOVERY_HOURS*60//RECOVERY_BUCKET_MINUTES+1)
 MODELS = {'ecmwf_ifs025': 'ECMWF IFS · 0,25°', 'ncep_gfs_global': 'NOAA GFS · global'}
 FIELDS = {'precipitation_mm': ('precipitation', 'mm', 0, 500),
           'temperature_c': ('temperature_2m', '°C', -80, 65),
@@ -148,6 +151,68 @@ def summarize(detail, alternatives, cptec, stamp):
                            'Nenhuma média, pontuação de confiança ou mudança automática do nível institucional.']}
 
 
+def _archive_bucket(t):
+    return t.replace(minute=t.minute//RECOVERY_BUCKET_MINUTES*RECOVERY_BUCKET_MINUTES,
+                     second=0,microsecond=0)
+
+
+def _recovery_score(publication):
+    # Select a whole publication with the greatest complete forecast coverage,
+    # not a stitched run or a meteorological skill ranking.
+    at=moment(publication['saved_at'])
+    start=at.replace(minute=0,second=0,microsecond=0)
+    count=0
+    for record in publication['records']:
+        collected=moment(record.get('collected_at'))
+        if record.get('status')!='available' or not collected or collected>at or at-collected>=timedelta(hours=8):
+            continue
+        for field in ('precipitation_mm','wind_kmh','gust_kmh','temperature_c'):
+            slots=[start+timedelta(hours=i) for i in (range(1,25) if field=='precipitation_mm' else range(24))]
+            bins=hourly_bins(record.get('hourly',[]),field)
+            count+=all(t in bins for t in slots)
+    return count
+
+
+def _compact_recovery(publications,now):
+    groups={}
+    for p in publications.values():
+        t=moment(p['saved_at'])
+        if now-timedelta(hours=RECOVERY_HOURS)<=t<=now:
+            groups.setdefault(_archive_bucket(t),[]).append(p)
+    retained={}
+    for rows in groups.values():
+        latest=max(rows,key=lambda p:p['saved_at'])
+        best=max(rows,key=lambda p:(_recovery_score(p),p['saved_at']))
+        for row in (latest,best):
+            retained[row['saved_at']]=row
+    return sorted(retained.values(),key=lambda p:p['saved_at'])
+
+
+def validate_recovery_archive(product):
+    now=moment(product.get('generated_at'))
+    rows=product.get('publications')
+    if (not now or product.get('retention_hours')!=RECOVERY_HOURS
+            or product.get('retention_policy')!='latest_and_best_complete_coverage_per_30min'
+            or not isinstance(rows,list) or not 1<=len(rows)<=MAX_RECOVERY_PUBLICATIONS):
+        raise ValueError('Invalid recovery retention contract')
+    clocks=[moment(p.get('saved_at')) for p in rows]
+    if (any(not t or not now-timedelta(hours=RECOVERY_HOURS)<=t<=now for t in clocks)
+            or clocks!=sorted(set(clocks)) or clocks[-1]!=now
+            or any(not isinstance(p.get('records'),list) for p in rows)):
+        raise ValueError('Invalid recovery publication clocks')
+    counts={}
+    for t in clocks:
+        b=_archive_bucket(t)
+        counts[b]=counts.get(b,0)+1
+    if max(counts.values())>2:
+        raise ValueError('Excess recovery publications per bucket')
+    expected={'first_at':iso(clocks[0]),'last_at':iso(clocks[-1]),
+              'span_minutes':round((clocks[-1]-clocks[0]).total_seconds()/60,1),
+              'occupied_buckets':len(counts),'publication_count':len(rows)}
+    if product.get('retention_coverage')!=expected:
+        raise ValueError('Recovery coverage differs from retained publications')
+
+
 def merge_archive(previous, comparison):
     now = moment(comparison['generated_at'])
     if previous is not None and (not isinstance(previous, dict) or previous.get('kind') != ARCHIVE_KIND
@@ -159,7 +224,7 @@ def merge_archive(previous, comparison):
         t = moment(p.get('saved_at')) if isinstance(p, dict) else None
         if t is None or not isinstance(p.get('records'), list):
             raise ValueError('Invalid prior forecast publication')
-        if now-timedelta(days=2) <= t <= now:
+        if now-timedelta(hours=RECOVERY_HOURS) <= t <= now:
             publications[p['saved_at']] = p
     rows = []
     for record in comparison['records']:
@@ -169,6 +234,14 @@ def merge_archive(previous, comparison):
         if hourly:
             rows.append({**record, 'hourly': hourly})
     publications[comparison['generated_at']] = {'saved_at': comparison['generated_at'], 'records': rows, 'cptec': comparison['cptec'], 'inmet': comparison.get('inmet')}
-    return {'schema_version': 1, 'kind': ARCHIVE_KIND, 'location_id': 'araquari', 'generated_at': comparison['generated_at'],
-            'retention_days': 2, 'verification_performed': False,
-            'publications': sorted(publications.values(), key=lambda p: p['saved_at'])[-24:]}
+    kept=_compact_recovery(publications,now)
+    first,last=(moment(kept[i]['saved_at']) for i in (0,-1))
+    result={'schema_version':1,'kind':ARCHIVE_KIND,'location_id':'araquari','generated_at':comparison['generated_at'],
+            'retention_hours':RECOVERY_HOURS,'verification_performed':False,
+            'retention_policy':'latest_and_best_complete_coverage_per_30min',
+            'retention_coverage':{'first_at':iso(first),'last_at':iso(last),
+                'span_minutes':round((last-first).total_seconds()/60,1),
+                'occupied_buckets':len({_archive_bucket(moment(p['saved_at'])) for p in kept}),
+                'publication_count':len(kept)},'publications':kept}
+    validate_recovery_archive(result)
+    return result
