@@ -54,3 +54,22 @@ const evaluation={location_id:'araquari',captures:[{}],metrics:[{model:'best_mat
 assert.equal(verificationRows(evaluation)[0].mae,'—');
 assert.equal(verificationRows({...evaluation,metrics:[{...evaluation.metrics[0],mae:0}]}),null);
 console.log('Operational disclosure contracts and time-sensitive coverage passed.');
+
+const temperature={source:'ifc',station:'ifc-araquari',variable:'temperature_c',value:25,unit:'°C',end_at:stamp,valid_until:until};
+const thermoData={observations:[temperature],statistics:{temperature_c:{members:[temperature]}}};
+const {unconfirmedLocal}=window.WeatherSynthesis;
+assert.equal(currentStats(thermoData,'temperature_c',now),null); // missing flag in a legacy product is not confirmation
+assert.equal(unconfirmedLocal(thermoData,'temperature_c',now).length,1);
+for(const instrument_quality of ['unknown','rejected','confirmed']){
+ const point={...temperature,instrument_quality};
+ const sample={observations:[point],statistics:{temperature_c:{members:[point]}}};
+ assert.equal(currentStats(sample,'temperature_c',now)?.mean??null,instrument_quality==='confirmed'?25:null);
+ assert.equal(unconfirmedLocal(sample,'temperature_c',now).length,instrument_quality==='unknown'?1:0);
+}
+const gauge={...temperature,source:'cemaden',station:'420130701A',value:24};
+assert.equal(currentStats({statistics:{temperature_c:{members:[gauge,temperature]}}},'temperature_c',now).mean,24);
+assert.equal(currentStats({statistics:{temperature_c:{members:[{...temperature,source:'unexpected'}]}}},'temperature_c',now),null);
+assert.equal(unconfirmedLocal(thermoData,'temperature_c',now+7200000).length,0);
+assert.equal(unconfirmedLocal({...thermoData,observations:[{...temperature,end_at:until}]},'temperature_c',now).length,0);
+assert.equal(currentStats({statistics:{gust_kmh:{members:[{...temperature,variable:'gust_kmh',value:30}]}}},'gust_kmh',now).mean,30);
+console.log('IFC thermohygrometric quality remains distinct in legacy and current products; no effect on wind or Cemaden.');
