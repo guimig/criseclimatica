@@ -81,7 +81,7 @@ class CampusHistoryTest(unittest.TestCase):
         self.assertFalse(contextual(c,STAMP,{t})["rain_windows"][0]["complete"])
 
     def test_dew_point_and_circular_direction(self):
-        c=feed(metrics={"temperature":[row(NOW,32)],"humidity":[row(NOW,70)],
+        c=feed(metrics={"temperature":[{**row(NOW,32),"instrument_quality":"confirmed"}],"humidity":[{**row(NOW,70),"instrument_quality":"confirmed"}],
                         "wind_avg":[row(NOW,10)],"wind_direction_deg":[row(NOW,359)]})
         r=contextual(c,STAMP)
         self.assertTrue(25<r["dew_point_c"]<27)
@@ -89,6 +89,20 @@ class CampusHistoryTest(unittest.TestCase):
         self.assertEqual(r["wind_sectors"]["counts"][0],1)
         self.assertAlmostEqual(circular([359,1]),0)
         self.assertIsNone(circular([0,180]))
+
+    def test_unknown_quality_remains_chart_only_and_no_derived_indices(self):
+        c=feed(metrics={"temperature":[row(NOW,32)],"humidity":[row(NOW,70)],"pressure":[row(NOW,1000)]})
+        first=merge(None,c,STAMP)
+        self.assertEqual(first["series"]["temperature"][0]["instrument_quality"],"unknown")
+        context=contextual(c,STAMP)
+        self.assertIsNone(context["temperature"])
+        self.assertIsNone(context["heat_index_c"])
+        self.assertIsNone(context["dew_point_c"])
+        self.assertEqual(context["coverage"]["temperature"]["unknown_bins"],1)
+        self.assertEqual(context["coverage"]["temperature"]["confirmed_bins"],0)
+        later=NOW+timedelta(hours=25)
+        coarse=merge(first,{"status":"unavailable"},iso(later))
+        self.assertEqual(coarse["series"]["temperature"][0]["instrument_quality"],"unknown")
 
     def test_recent_gust_peak_supports_attention_not_orange(self):
         past=NOW-timedelta(minutes=25)

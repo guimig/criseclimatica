@@ -104,6 +104,22 @@ class MultisourceTests(unittest.TestCase):
         self.assertEqual(sum(r['reason']=='simultaneous_temperature_humidity_zero' for r in rejected),2)
         rows,_=local_observations({}, {}, {}, STAMP);self.assertEqual(rows,[])
 
+    def test_thermo_quality_is_not_inferred_from_freshness(self):
+        c=campus()
+        rows,_=local_observations({},c,{},STAMP)
+        temp=next(r for r in rows if r['variable']=='temperature_c')
+        self.assertEqual(temp['instrument_quality'],'unknown')
+        self.assertEqual(statistics(rows,'temperature_c',STAMP)['station_count'],0)
+        self.assertEqual(statistics(rows,'temperature_c',STAMP)['comparison']['exclusions']['instrument_quality_not_confirmed'],1)
+        c['metrics']['temperature']['latest']['instrument_quality']='confirmed'
+        rows,_=local_observations({},c,{},STAMP)
+        self.assertEqual(statistics(rows,'temperature_c',STAMP)['mean'],20)
+        self.assertEqual(statistics(rows,'gust_kmh',STAMP)['mean'],50)
+        c['metrics']['temperature']['latest']['instrument_quality']='rejected'
+        rows,rejected=local_observations({},c,{},STAMP)
+        self.assertFalse(any(r['variable']=='temperature_c' for r in rows))
+        self.assertTrue(any(r['reason']=='instrument_quality_rejected' for r in rejected))
+
     def test_partial_model_fallback_by_variable_without_hour_splicing(self):
         f,d=select_forecast({'records':[model(missing='precipitation_mm'),model('ecmwf_ifs025')]},STAMP)
         self.assertEqual(f['rain']['total_mm'],24)

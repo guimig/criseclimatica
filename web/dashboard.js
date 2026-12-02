@@ -212,7 +212,7 @@ function renderSummary() {
     if(!el(name+'-value'))continue;
     const stats=typeof WeatherSynthesis!=='undefined'?WeatherSynthesis.currentStats(data?.synthesis,field):null;
     const peak=field==='gust_kmh'?(data?.synthesis?.signals||[]).filter(r=>r.support==='five_minute_peak'&&r.variable===field&&Date.now()<Date.parse(r.valid_until)).sort((a,b)=>b.value-a.value)[0]:null;
-    updateMetric(name,stats?num(field==='gust_kmh'?stats.max:stats.median)+' '+unit:'—',(stats?`${stats.count} ${stats.count===1?'estação':'estações'} · ${compactTime(stats.members[0].end_at)}`:'Sem leitura recente')+(peak?' · pico IFC: '+num(peak.value)+' km/h':''));
+    updateMetric(name,stats?num(field==='gust_kmh'?stats.max:stats.median)+' '+unit:'—',(stats?`${stats.count} ${stats.count===1?'estação':'estações'} · ${compactTime(stats.members[0].end_at)}`:field==='temperature_c'&&data?.synthesis?.observations?.some(r=>r.variable===field&&r.instrument_quality==='unknown'&&Date.now()<Date.parse(r.valid_until))?'Leitura local sem qualidade confirmada':'Sem leitura recente')+(peak?' · pico IFC: '+num(peak.value)+' km/h':''));
 
   }
   const daily=dailyForecast(data),label=el('temperature-label');if(label)label.textContent='MÁXIMA · PRÓX. 24 H';
@@ -268,11 +268,11 @@ function getChartSeries(data,history,mode,variable,hours,now=Date.now(),observed
       const dense=[...original.filter(r=>!totalTimes.has(Date.parse(r.time))),...total.map(r=>({...r,crosschecked:true}))].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time));
       if(dense.length)earliest.set(field,Date.parse(dense[0].time));
       for(const r of dense)rows.push({source:'ifc',station:'ifc-araquari',observed_at:r.time,[field]:r.value,
-        intervalMinutes:r.interval_minutes,count:r.count,approximate:field==='rain_1h_mm'||field==='rain_24h_mm',crosschecked:r.crosschecked,rainQuality:r.quality,validatedMinutes:r.validated_minutes,estimatedMinutes:r.estimated_minutes,coveredMinutes:r.covered_minutes,expectedMinutes:r.expected_minutes,bridgeMinutes:r.bridge_minutes});
+        intervalMinutes:r.interval_minutes,count:r.count,instrumentQuality:field==='temperature_c'?(r.instrument_quality||'unknown'):undefined,approximate:field==='rain_1h_mm'||field==='rain_24h_mm',crosschecked:r.crosschecked,rainQuality:r.quality,validatedMinutes:r.validated_minutes,estimatedMinutes:r.estimated_minutes,coveredMinutes:r.covered_minutes,expectedMinutes:r.expected_minutes,bridgeMinutes:r.bridge_minutes});
     }
     for(const r of data?.synthesis?.observation_history||[]){
       if(r.source==='ifc'&&fields.includes(r.variable)&&(!earliest.has(r.variable)||Date.parse(r.end_at)<earliest.get(r.variable))&&(!r.variable.startsWith('rain_')||!Number.isFinite(Date.parse(data?.synthesis?.campus_context?.rain_reconstruction?.authoritative_from))||Date.parse(r.end_at)<Date.parse(data.synthesis.campus_context.rain_reconstruction.authoritative_from)))
-        rows.push({source:'ifc',station:r.station,observed_at:r.end_at,[r.variable]:r.value,intervalMinutes:30,
+        rows.push({source:'ifc',station:r.station,observed_at:r.end_at,[r.variable]:r.value,intervalMinutes:30,instrumentQuality:r.variable==='temperature_c'?(r.instrument_quality||'unknown'):undefined,
           approximate:r.variable==='rain_1h_mm'||r.variable==='rain_24h_mm',crosschecked:r.method==='crosschecked_total_counter_5min_approximation'});
     }
   }
@@ -290,7 +290,7 @@ function getChartSeries(data,history,mode,variable,hours,now=Date.now(),observed
       grouped.get(id).points.push({time:r.observed_at,value:r[key],distance_km:r.distance_km,
         gapMs:r.intervalMinutes?Math.round(r.intervalMinutes*1.2*60000):undefined,
         rainQuality:r.rainQuality,coverage:r.expectedMinutes?Math.max(0,Math.min(1,r.coveredMinutes/r.expectedMinutes)):undefined,bridgeMinutes:r.bridgeMinutes||0,
-        qualifier:r.rainQuality==='partial'?'soma parcial · '+num(r.coveredMinutes/r.expectedMinutes*100)+'% de cobertura'+(r.bridgeMinutes?' · '+r.bridgeMinutes+' min por diferença do contador':''):r.bridgeMinutes?'estimativa por diferença do contador · '+r.bridgeMinutes+' min recuperados':r.crosschecked?(r.rainQuality==='estimated'?'estimativa por agregados · '+(r.estimatedMinutes||0)+' min estimados':r.rainQuality==='validated'?'leituras brutas conferidas · aprox. 5 min':'contador total conferido · aprox. 5 min'):r.approximate?'intervalo aproximado':r.count?`${r.intervalMinutes} min${r.intervalMinutes===30?' · '+r.count+'/6 intervalos':''}`:undefined,
+        qualifier:r.instrumentQuality==='unknown'?'qualidade instrumental não confirmada':r.instrumentQuality==='confirmed'?'flags instrumentais conferidas':r.rainQuality==='partial'?'soma parcial · '+num(r.coveredMinutes/r.expectedMinutes*100)+'% de cobertura'+(r.bridgeMinutes?' · '+r.bridgeMinutes+' min por diferença do contador':''):r.bridgeMinutes?'estimativa por diferença do contador · '+r.bridgeMinutes+' min recuperados':r.crosschecked?(r.rainQuality==='estimated'?'estimativa por agregados · '+(r.estimatedMinutes||0)+' min estimados':r.rainQuality==='validated'?'leituras brutas conferidas · aprox. 5 min':'contador total conferido · aprox. 5 min'):r.approximate?'intervalo aproximado':r.count?`${r.intervalMinutes} min${r.intervalMinutes===30?' · '+r.count+'/6 intervalos':''}`:undefined,
         start_at:key.startsWith('rain_')?new Date(t-(key==='rain_24h_mm'?24:1)*3600000).toISOString():null});
     }
   }

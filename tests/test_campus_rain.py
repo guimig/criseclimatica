@@ -86,6 +86,7 @@ class RainTests(unittest.TestCase):
         self.assertEqual(len(metrics["humidity"]["series"]),1)
         self.assertEqual(q["unknown"]["humidity"],1)
         self.assertIsNotNone(metrics["temperature"]["latest"])
+        self.assertEqual(metrics["temperature"]["latest"]["instrument_quality"],"unknown")
         self.assertIsNotNone(metrics["wind_gust"]["latest"])
         raw["bme_stale"][0]["value"]="true"
         q=apply_quality(metrics,quality_flags(raw,START,END,1500))

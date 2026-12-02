@@ -47,6 +47,7 @@
     const other=feed?.metrics?.[key==='temperature'?'humidity':'temperature'];
     return [other?.latest,...(other?.series||[])].some(p=>p&&p.time===point.time&&p.value===0);
   }
+  function qualityNote(key,point){return ['temperature','humidity','pressure'].includes(key)?point?.instrument_quality==='confirmed'?' · flags conferidas':' · qualidade não confirmada':'';}
   function fresh(point) {return point && Date.now()-Date.parse(point.time) <= 90*60000;}
   function render() {
     const status = el('campus-status'), cards = el('campus-values'); cards.replaceChildren();
@@ -61,7 +62,7 @@
       const point = feed.metrics[key]?.latest, valid = pointValid(point, key, start, end)&&!suspect(key,point);
       const card = create('div', undefined, 'campus-value');
       card.append(create('span', definitions[key][0]), create('strong', valid ? number(point.value)+' '+definitions[key][1] : 'Sem dado'));
-      card.append(create('small', valid ? date(point.time)+(fresh(point) ? '' : ' · leitura antiga') : suspect(key,point)?'Temperatura e umidade simultaneamente zeradas; leitura suspeita':'Sem referência válida'));
+      card.append(create('small', valid ? date(point.time)+(fresh(point) ? '' : ' · leitura antiga')+qualityNote(key,point) : suspect(key,point)?'Temperatura e umidade simultaneamente zeradas; leitura suspeita':'Sem referência válida'));
       cards.append(card);
     }
     el('campus-reference').textContent = 'Consulta: '+date(feed.checked_at)+'. Coleta alvo a cada 30 minutos; sem garantia de transmissão contínua. Integra a síntese local por variável; não define nível institucional.';
@@ -97,7 +98,7 @@
       add('Direção informada · '+rose.sample_count+' amostras pareadas com vento não nulo (não ponderadas pela velocidade).');
       const list=create('div');rose.labels.forEach((label,i)=>{const row=create('p',label+' · '+number(100*rose.counts[i]/rose.sample_count)+'%','small');list.append(row);});target.append(list);
     }
-    for(const [key,coverage] of Object.entries(c.coverage||{}))if(definitions[key])add(definitions[key][0]+': '+coverage.bins+'/'+coverage.expected_bins+' intervalos de referência em 24 h'+(coverage.latest_at?' · '+date(coverage.latest_at):'')+'.');
+    for(const [key,coverage] of Object.entries(c.coverage||{}))if(definitions[key])add(definitions[key][0]+': '+coverage.bins+'/'+coverage.expected_bins+' intervalos de referência em 24 h'+(Number.isInteger(coverage.confirmed_bins)?' · '+coverage.confirmed_bins+' com flags conferidas / '+coverage.unknown_bins+' não confirmados':'')+(coverage.latest_at?' · '+date(coverage.latest_at):'')+'.');
     add('Indicadores contextuais, sem novos limiares de risco. A cobertura conta intervalos, não calibração.');
   }
   function renderChart() {
@@ -131,7 +132,7 @@
     const cursor = svgNode('line',{x1:0,x2:0,y1:top,y2:bottom,class:'campus-cursor'}), dot=svgNode('circle',{r:4,class:'campus-dot'});
     svg.append(cursor,dot); target.append(svg);
     let selected=selectedKey===key?points.findIndex(p=>p.time===selectedTime):-1; if(selected<0)selected=points.length-1;
-    function show(index) {selected=Math.max(0,Math.min(points.length-1,index)); const point=points[selected], xx=x(point.time);selectedTime=point.time;selectedKey=key; cursor.setAttribute('x1',xx);cursor.setAttribute('x2',xx);dot.setAttribute('cx',xx);dot.setAttribute('cy',y(point.value));readout.textContent=date(point.time)+' · '+number(point.value)+' '+definitions[key][1]+(point.interval_minutes===30?' · '+point.count+'/6 intervalos':'')+(point.quality==='estimated'?' · estimativa ('+point.estimated_minutes+' min)':point.quality==='validated'?' · leituras brutas conferidas':'');}
+    function show(index) {selected=Math.max(0,Math.min(points.length-1,index)); const point=points[selected], xx=x(point.time);selectedTime=point.time;selectedKey=key; cursor.setAttribute('x1',xx);cursor.setAttribute('x2',xx);dot.setAttribute('cx',xx);dot.setAttribute('cy',y(point.value));readout.textContent=date(point.time)+' · '+number(point.value)+' '+definitions[key][1]+(point.interval_minutes===30?' · '+point.count+'/6 intervalos':'')+qualityNote(key,point)+(point.quality==='estimated'?' · estimativa ('+point.estimated_minutes+' min)':point.quality==='validated'?' · leituras brutas conferidas':'');}
     svg.addEventListener('pointermove', event => {const box=svg.getBoundingClientRect(), xx=(event.clientX-box.left)/box.width*width; let nearest=0; for(let i=1;i<points.length;i++)if(Math.abs(x(points[i].time)-xx)<Math.abs(x(points[nearest].time)-xx))nearest=i;show(nearest);});
     svg.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();show(event.key==='Home'?0:event.key==='End'?points.length-1:selected+(event.key==='ArrowLeft'?-1:1));}});
     show(selected);if(keepFocus)svg.focus();

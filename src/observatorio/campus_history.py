@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from .analysis import iso, moment, valid_number
 from .campus_station import METRICS
+from .instrument_quality import quality, combined_quality, THERMO_METRICS
 
 TZ = ZoneInfo("America/Sao_Paulo")
 HOURS = 24
@@ -50,6 +51,8 @@ def validate_history(history, stamp):
                     or not all(valid_number(row.get(f), *BOUNDS[key]) for f in ("value", "minimum", "maximum"))
                     or not row["minimum"] <= row["value"] <= row["maximum"]):
                 raise ValueError("Invalid IFC instrumental sample")
+            if key in THERMO_METRICS and 'instrument_quality' in row and row['instrument_quality'] not in ('confirmed','unknown'):
+                raise ValueError("Invalid IFC history quality")
             last = t
     return history
 
@@ -66,18 +69,21 @@ def recent_bins(campus, now, excluded=None):
         for p in metrics.get(key, {}).get("series", []):
             t = moment(p.get("time"))
             if t and now-timedelta(hours=HOURS) <= t <= now and valid_number(p.get("value"), *BOUNDS[key]):
-                by_bin[bucket(t, 5)].append((t, p["value"]))
+                if quality(p,key)!='rejected':
+                    by_bin[bucket(t, 5)].append((t, p['value'], quality(p,key)))
         values = {}
         for t, pairs in by_bin.items():
             if key == "rain_daily" and t in excluded:
                 continue
             if key == "wind_direction_deg":
                 latest = max(p[0] for p in pairs)
-                unique = {v for at, v in pairs if at == latest}
+                unique = {v for at, v, _ in pairs if at == latest}
             else:
-                unique = {v for _, v in pairs}
+                unique = {v for _, v, _ in pairs}
             if len(unique) == 1:
                 values[t] = sample(t, unique.pop())
+                if key in THERMO_METRICS:
+                    values[t]['instrument_quality']=combined_quality([{'instrument_quality':q} for _,_,q in pairs],key)
         data[key] = values
     # Existing known sensor fault must not contaminate history or derived indices.
     for t in set(data.get("temperature", {})) & set(data.get("humidity", {})):
@@ -116,7 +122,10 @@ def aggregate(key, rows, start):
     if key in ("rain_1h", "rain_daily"):
         return sample(moment(rows[-1]["time"]), values[-1], 30, len(rows), min(values), max(values))
     value = max(values) if METRICS[key][4] == "MAX" else mean(values)
-    return sample(start+timedelta(minutes=25), value, 30, len(rows), min(values), max(values))
+    result=sample(start+timedelta(minutes=25), value, 30, len(rows), min(values), max(values))
+    if key in THERMO_METRICS:
+        result['instrument_quality']=combined_quality(rows,key)
+    return result
 
 
 def merge(previous, campus, stamp, excluded=None):
@@ -160,6 +169,9 @@ def merge(previous, campus, stamp, excluded=None):
             t = moment(row.get("time"))
             if not t or not earliest <= t <= now:
                 continue
+            if key in THERMO_METRICS:
+                row={**row,'instrument_quality':quality(row,key)}
+                if row['instrument_quality']=='rejected':continue
             if row["interval_minutes"] == 5:
                 if refreshed(key, t) or (key == "rain_daily" and t in excluded):
                     continue
@@ -228,7 +240,9 @@ def contextual(campus, stamp, excluded=None):
     now = moment(stamp)
     bins = recent_bins(campus, now, excluded)
     def rows(key):
-        return sorted(bins.get(key, {}).values(), key=lambda r: r["time"])
+        return sorted(bins.get(key, {}).values(), key=lambda r: r['time'])
+    def confirmed_rows(key):
+        return [r for r in rows(key) if quality(r,key)=='confirmed']
     result = {"generated_at": stamp, "coverage": {}, "rain_windows": rain_context(bins.get("rain_daily", {}), now),
               "temperature": None, "pressure_change_3h": None, "dew_point_c": None, "heat_index_c": None,
               "thermohygrometric_at": None, "gust_peak_24h": None, "wind_sectors": None}
@@ -236,17 +250,20 @@ def contextual(campus, stamp, excluded=None):
         points = rows(key)
         result["coverage"][key] = {"bins": len(points), "expected_bins": 288,
                                   "latest_at": points[-1]["time"] if points else None}
-    temperatures = rows("temperature")
+        if key in THERMO_METRICS:
+            result['coverage'][key]['confirmed_bins']=len(confirmed_rows(key))
+            result['coverage'][key]['unknown_bins']=len(points)-len(confirmed_rows(key))
+    temperatures = confirmed_rows("temperature")
     if temperatures:
         result["temperature"] = {"minimum_5min_mean": min(r["value"] for r in temperatures),
                                  "maximum_5min_mean": max(r["value"] for r in temperatures)}
     gusts = rows("wind_gust")
     if gusts:
         result["gust_peak_24h"] = max(gusts, key=lambda r: r["value"])
-    pressure = rows("pressure")
+    pressure = confirmed_rows("pressure")
     if pressure and now-moment(pressure[-1]["time"]) <= timedelta(minutes=90):
         result["pressure_change_3h"] = pressure_change(pressure)
-    paired = set(bins.get("temperature", {})) & set(bins.get("humidity", {}))
+    paired = {moment(r['time']) for r in confirmed_rows('temperature')} & {moment(r['time']) for r in confirmed_rows('humidity')}
     if paired:
         t = max(paired)
         temperature, humidity = bins["temperature"][t]["value"], bins["humidity"][t]["value"]

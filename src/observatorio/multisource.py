@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from .analysis import fresh, forecast_analysis, hourly_bins, iso, local, moment, valid_number
 from .objective_analysis import band
+from .instrument_quality import quality, statistical_eligible, THERMO_VARIABLES
 from .campus_history import merge as merge_campus_history, contextual as campus_context, recent_wind_peaks, validate_history as validate_campus_history
 
 VERSION = 'araquari-multisource-v1'
@@ -69,8 +70,13 @@ def local_observations(primary, campus, sensors, stamp):
             if reason:
                 rejected.append({'station': 'ifc-araquari', 'variable': variable, 'reason': reason})
                 continue
+            q=quality(r,key)
+            if q=='rejected':
+                rejected.append({'station':'ifc-araquari','variable':variable,'reason':'instrument_quality_rejected'})
+                continue
             rows.append(evidence('ifc', 'ifc-araquari', variable, r['value'], r['time'], unit=unit,
-                                 method='reported_interval_unverified' if key.startswith('wind') else 'reported'))
+                                 method='reported_interval_unverified' if key.startswith('wind') else 'reported',
+                                 instrument_quality=q))
     return rows, rejected
 
 
@@ -97,6 +103,11 @@ def merge_history(previous, observations, campus, stamp):
             t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
             r = {**r, 'start_at': iso(t), 'end_at': iso(t),
                  'valid_until': iso(t+timedelta(hours=1.5))}
+        if r.get('source')=='ifc' and r['variable'] in THERMO_VARIABLES:
+            r={**r,'instrument_quality':quality(r,r['variable'])}
+            if r['instrument_quality']=='rejected':
+                conflicts.add((r['station'],r['variable'],r['end_at'],r['method']))
+                continue
         key = (r['station'], r['variable'], r['end_at'], r['method'])
         if key in unique and unique[key]['value'] != r['value']: conflicts.add(key)
         unique[key] = r
@@ -177,6 +188,8 @@ def statistics(rows, variable, stamp):
         a, b, expiry = (moment(r.get(k)) for k in ('start_at', 'end_at', 'valid_until'))
         if r.get('station') not in STATIONS or r.get('scope') != 'araquari' or r.get('nature') != 'observation':
             reject('not_local_registered_observation'); continue
+        if not statistical_eligible(r):
+            reject('instrument_quality_not_confirmed'); continue
         if r.get('unit') != unit or not valid_number(r.get('value'), lo, hi) or r.get('weight') != 1:
             reject('invalid_unit_value_or_weight'); continue
         if not a or not b or not expiry or not a <= b <= now < expiry:
@@ -335,7 +348,16 @@ def build(dashboard, primary, campus, sensors, comparison, inmet, bulletins, sta
     quality_memory=preserve_quality(campus,(previous or {}).get('campus_quality_memory'),stamp) if 'quality' in campus or (previous or {}).get('campus_quality_memory') else {}
     observations, rejected = local_observations(primary, campus, sensors, stamp)
     observations = [r for r in observations if moment(r["end_at"]) <= moment(stamp)]
-    history = merge_history(previous, observations, campus, stamp)
+    # Rejection memory vetoes old normalized readings in the affected bin;
+    # raw chart history remains available only where no negative flag exists.
+    previous_for_merge=previous
+    if previous and quality_memory:
+        blocked={CAMPUS_FIELDS[k][0]:{moment(t) for t in times} for k,times in quality_memory.items() if k in CAMPUS_FIELDS}
+        def allowed(row):
+            t=moment(row.get('end_at'))
+            return not (row.get('source')=='ifc' and t and t.replace(minute=t.minute//5*5,second=0,microsecond=0) in blocked.get(row.get('variable'),set()))
+        previous_for_merge={**previous,'records':[r for r in previous.get('records',[]) if allowed(r)]}
+    history = merge_history(previous_for_merge, observations, campus, stamp)
     counter_conflicts = {moment(r["end_at"]) for r in history["conflicts"]
                          if r["station"] == "ifc-araquari" and r["variable"] == "rain_daily_mm"
                          and r["method"] == "five_minute_counter_max"}
@@ -363,9 +385,9 @@ def build(dashboard, primary, campus, sensors, comparison, inmet, bulletins, sta
     history['campus_rain_archive'] = rain_archive
     history['campus_quality_memory'] = quality_memory
     context_campus = campus_context(campus, stamp, counter_conflicts)
+    context_campus['quality'] = campus.get('quality', {})
     if reconstructed:
         context_campus['rain_reconstruction'] = reconstructed
-        context_campus['quality'] = campus.get('quality', {})
         if reconstructed.get('windows'):
             fallback = {r['hours']:r for r in context_campus['rain_windows']}
             for r in reconstructed['windows']:
@@ -480,5 +502,6 @@ def validate_product(data):
             raise ValueError('Invalid local evidence')
     for stat in data.get('statistics', {}).values():
         members = stat.get('members', [])
+        if any(not statistical_eligible(r) for r in members): raise ValueError('Unconfirmed IFC thermohygrometric statistics')
         if stat['station_count'] != len({r['station'] for r in members}): raise ValueError('Duplicate stations in statistics')
         if members and abs(stat['mean']-mean(r['value'] for r in members)) > .001: raise ValueError('Unequal station weighting')
