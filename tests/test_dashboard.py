@@ -94,6 +94,13 @@ class ProtocolTests(unittest.TestCase):
         for text in ('Não há risco de tempestades ou alagamentos.', 'Sem risco alto de tempestades.'):
             self.assertIsNone(assess(feed([notice(text)]),{},STAMP)['suggested_level'])
 
+    def test_negation_is_local_to_a_clause_and_territory(self):
+        for text in ('Sem risco de tempestades no Oeste. No Litoral Norte, possibilidade de alagamentos.',
+                     'Sem risco de tempestades no Oeste, porém no Litoral Norte há possibilidade de alagamentos.'):
+            self.assertEqual(assess(feed([notice(text)]),{},STAMP)['suggested_level'],'amarelo')
+        text='Temporais no Litoral Norte. Não há risco alto de tempestades.'
+        self.assertIsNone(assess(feed([notice(text)]),{},STAMP)['suggested_level'])
+
     def test_high_risk_in_another_region_does_not_escalate_araquari(self):
         text='Temporais com risco alto no Oeste. No Litoral Norte, possibilidade de alagamentos.'
         self.assertEqual(assess(feed([notice(text)]),{},STAMP)['suggested_level'],'amarelo')

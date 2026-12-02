@@ -175,7 +175,7 @@ def notice_analysis(feed, slug, forecast, now):
                         else "outside_forecast_window")
             if forecast.get("status") != "available":
                 relation = "forecast_unavailable"
-        result["notices"].append({"id": notice.get("id"), "type": notice.get("type"),
+        result["notices"].append({"id": notice.get("id"), "revision": notice.get("revision"), "type": notice.get("type"),
             "severity": notice.get("severity"), "window_as_reported": notice.get("window_as_reported"),
             "start_at": iso(start) if start else None, "end_at": iso(end) if end else None,
             "temporal_relation": relation, "lifecycle": lifecycle, "kind": "official_notice_not_confirmed_event",

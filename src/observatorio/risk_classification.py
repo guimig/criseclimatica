@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 from .analysis import fresh, hourly_bins, iso, moment
 from .protocol import qualitative_match, LEVELS
 
-VERSION = 'araquari-risk-v4'
+VERSION = 'araquari-risk-v5'
+PENDING_NOTICE_HOURS = 3
 ORDER = {level['id']: i for i, level in enumerate(LEVELS)}
 NAMES = {level['id']: level['name'] for level in LEVELS}
 VARIABLES = {'rain_1h_mm': 'Chuva em 1 h', 'rain_24h_mm': 'Chuva em 24 h',
@@ -34,6 +35,23 @@ def evaluate(product, stamp):
                 'basis': chosen['basis'], 'valid_until': chosen['valid_until']}
     return {'level': None, 'name': 'Sem classificação', 'reason': 'Faltam referências atuais para definir o nível.',
             'basis': 'insufficient_current_evidence', 'valid_until': None}
+
+
+def information_sufficiency(requirements, stamp):
+    """Coverage of the normality requirements, not probability or confidence."""
+    now = moment(stamp)
+    available, missing, expirations = [], [], []
+    for row in requirements:
+        expiry = moment(row.get('valid_until'))
+        if row.get('available') and expiry and now < expiry:
+            available.append(row['id'])
+            expirations.append(expiry)
+        else:
+            missing.append(row['id'])
+    return {'status': 'complete_monitored_requirements' if requirements and not missing else 'limited_monitored_requirements',
+            'available_requirement_ids': sorted(set(available)), 'missing_requirement_ids': sorted(set(missing)),
+            'evaluated_at': stamp, 'valid_until': iso(min(expirations)) if expirations else None,
+            'kind': 'coverage_of_normality_requirements_not_risk_or_probability'}
 
 
 def classify(dashboard, detail, stamp):
@@ -102,10 +120,14 @@ def classify(dashboard, detail, stamp):
     # A positive, freshly queried municipal notice with an unverified window
     # prevents green; it supports attention, not a fabricated severe level.
     feed = dashboard.get('inmet_context', {})
-    if feed.get('status') in ('available', 'stale') or feed.get('retained_previous'):
+    pending_inmet = []
+    retrieved = moment(feed.get('retrieved_at'))
+    # Only a currently queried, locally applicable notice can support temporary
+    # attention when the official window is unknown. A retained query cannot renew it.
+    if feed.get('status') == 'available' and not feed.get('retained_previous') and retrieved and retrieved <= now and fresh(feed.get('retrieved_at'), now, 6):
         eligible_ids = {n.get('id') for n in synthesis.get('notices', []) if n['source'] == 'INMET'}
         for n in feed.get('notices', []):
-            if n.get('id') in eligible_ids or n.get('lifecycle') == 'expired': continue
+            if n.get('id') in eligible_ids or n.get('lifecycle') in ('expired','cancelled') or n.get('retained_previous'): continue
             if not any(m.get('location_id') == 'araquari' for m in n.get('municipalities', [])): continue
             reported_dates=re.findall(r'\d{2}/\d{2}/\d{4}',n.get('window_as_reported') or '')
             if reported_dates:
@@ -113,10 +135,21 @@ def classify(dashboard, detail, stamp):
                     if datetime.strptime(reported_dates[-1],'%d/%m/%Y').date()<now.astimezone(ZoneInfo('America/Sao_Paulo')).date():continue
                 except ValueError:continue
             end = moment(n.get('end_at')); start = moment(n.get('start_at'))
-            if end and start and start < end and end <= now: continue
-            # Date-only source clocks are not shifted to an invented timezone.
+            if end and start and start < end:
+                # A verified time window is not an uncertain-window candidate.
+                continue
+            # An unresolved notice blocks Normalidade even after the bounded
+            # temporary attention expires. A new revision can start a new clock.
+            pending_inmet.append(n)
+            first = moment(n.get('revision_first_seen_at'))
+            if 'revision_tracking' not in n and first is None:
+                first = retrieved  # compatibility with isolated callers
+            if not first or first > retrieved or first > now:
+                continue
+            expiry = min(first + timedelta(hours=PENDING_NOTICE_HOURS), retrieved + timedelta(hours=6))
             add('amarelo', f"INMET: {n.get('type') or 'aviso para Araquari'}; validade a confirmar.",
-                'positive_notice_pending_time_verification', [iso(now+timedelta(hours=3))], [n])
+                'positive_notice_pending_time_verification', [iso(expiry)],
+                [{**n, 'revision_first_seen_at': iso(first), 'temporary_evidence_until': iso(expiry)}])
 
     base = dashboard.get('assessment', {}).get('base_assessment', {})
     for n in base.get('evidence', []):
@@ -188,6 +221,8 @@ def classify(dashboard, detail, stamp):
                       and n.get('scope') != 'not_verified']
     requirements.append({'id': 'epagri_pending', 'label': 'Abrangência e validade dos avisos', 'available': not pending_epagri,
                          'valid_until': iso(now+timedelta(hours=8)) if not pending_epagri else None})
+    requirements.append({'id': 'inmet_pending', 'label': 'Validade de avisos municipais INMET',
+                         'available': not pending_inmet, 'valid_until': iso(now+timedelta(hours=6)) if not pending_inmet else None})
     if all(r['available'] and moment(r['valid_until']) and now < moment(r['valid_until']) for r in requirements) and not candidates:
         add('verde', 'Sem sinais de atenção nas referências monitoradas.', 'qualitative_monitored_coverage' if any(r.get('resolution') == 'qualitative_daily_or_period' for r in requirements) else 'complete_monitored_coverage',
             [r['valid_until'] for r in requirements], requirements)
@@ -196,6 +231,7 @@ def classify(dashboard, detail, stamp):
                'candidates': sorted(candidates, key=lambda c: ORDER[c['level']], reverse=True),
                'quantitative_context': synthesis.get('daily_quantitative', []),
                'requirements': requirements, 'warning_sources': warning_sources, 'qualitative_forecast': qualitative,
+               'information_sufficiency': information_sufficiency(requirements, stamp),
                'coverage': {'forecast_resolution': 'mixed_or_qualitative' if any(r.get('resolution') == 'qualitative_daily_or_period' for r in requirements) else 'hourly' if all(r.get('available') for r in requirements if r['id'] in ('precipitation_mm', 'wind_kmh', 'gust_kmh')) else 'incomplete',
                             'regional_reference_used':any(r.get('spatial_scope')=='regional_reference' for r in requirements),
                             'retained_hourly_variables': [k for k, r in forecast.get('sources_by_variable', {}).items() if r.get('retained_previous')]},
@@ -215,6 +251,8 @@ def validate_product(data):
     for c in data['candidates']:
         if c['level'] not in ORDER or c['level'] == 'roxo' or not moment(c.get('valid_until')) or not c.get('evidence'):
             raise ValueError('Risk classification must have eligible supporting evidence')
+    if data.get('information_sufficiency') != information_sufficiency(data['requirements'], data['generated_at']):
+        raise ValueError('Risk information sufficiency differs from requirements')
     if evaluate(data, data['generated_at'])['level'] != data['level']:
         raise ValueError('Classification differs from its evidence')
 
@@ -222,14 +260,14 @@ def validate_product(data):
 def history_snapshot(product):
     """Bounded audit record; current dashboard keeps complete supporting data."""
     from copy import deepcopy
-    keys=('generated_at','method_version','level','name','basis','valid_until','kind','official_level','coverage')
+    keys=('generated_at','method_version','level','name','basis','valid_until','kind','official_level','coverage','information_sufficiency')
     result={k:deepcopy(product[k]) for k in keys if k in product}
     result['record_kind']='classification_summary_with_evidence_references'
     result['candidates']=[]
     for c in product['candidates']:
         row={k:deepcopy(c[k]) for k in ('level','reason','basis','valid_until')}
         row['evidence']=[{k:deepcopy(e[k]) for k in ('source','station','variable','value','unit','start_at','end_at','valid_until',
-                         'url','day','period','phenomena','scope','method','id','available','resolution','spatial_scope') if k in e}
+                         'url','day','period','phenomena','scope','method','id','available','resolution','spatial_scope','revision','revision_first_seen_at','temporary_evidence_until') if k in e}
                          for e in c['evidence']]
         result['candidates'].append(row)
     return result

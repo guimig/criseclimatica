@@ -147,6 +147,8 @@ class TestNoticeArchive(unittest.TestCase):
         self.assertEqual(row['revision'], 10)
         self.assertEqual(row['type'], 'Chuva intensa revisada')
         self.assertEqual(row['first_seen_at'], STAMP)
+        self.assertNotEqual(row['revision_first_seen_at'], STAMP)
+        self.assertEqual(row['revision_first_seen_at'], row['last_seen_at'])
 
     def test_active_notice_survives_60_day_cleanup(self):
         active=merge_notice_archive(None,WARNINGS,now=NOW)
