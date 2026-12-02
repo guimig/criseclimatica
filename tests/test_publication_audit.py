@@ -18,7 +18,7 @@ STAMP=iso(NOW)
 class PublicAuditTests(unittest.TestCase):
     def staged(self, root):
         payload={'generated_at':STAMP,'publication_at':STAMP,'fixture_mode':False,
-                 'system_health_published':True,'forecast_verification_published':True}
+                 'system_health_published':True,'forecast_verification_published':True,'notification_context_published':True}
         raw={}
         for name in FILES:
             raw[name]=json.dumps({**payload,'name':name}).encode()
@@ -36,7 +36,7 @@ class PublicAuditTests(unittest.TestCase):
             return b'previous cache' if state['calls']==2 else raw[name]
         sleep=Mock()
         r=verify_delivery(c,fetch=fetch,sleep=sleep)
-        self.assertEqual((r['status'],r['attempt'],state['calls']),('verified',2,6))
+        self.assertEqual((r['status'],r['attempt'],state['calls']),('verified',2,2*len(FILES)))
         sleep.assert_called_once_with(5)
 
     def test_wrong_generation_or_network_failure_is_not_verified(self):

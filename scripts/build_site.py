@@ -55,6 +55,7 @@ from observatorio.pipeline import collect  # noqa: E402
 from observatorio.storage import write_json_atomic  # noqa: E402
 from observatorio.system_health import summarize as summarize_system_health, MAX_BYTES as HEALTH_MAX_BYTES
 from observatorio.forecast_verification import summarize as verify_forecasts, MAX_BYTES as VERIFICATION_MAX_BYTES
+from observatorio.notification_context import project as project_notifications, FLAG as NOTIFICATION_FLAG, FILE_NAME as NOTIFICATION_FILE
 from validate_site import validate as validate_staged_site  # noqa: E402
 
 
@@ -511,6 +512,8 @@ def build(
           f"method={classification['method_version']} missing={','.join(system_health['risk']['missing_requirements']) or 'none'} "
           f"epagri_evidence={len(dashboard['assessment']['evidence'])} "
           f"gauges={dashboard['gauge_distribution']['station_count']} observations_history={len(observation_history['records'])}")
+    notification_context = project_notifications(dashboard)
+    manifest[NOTIFICATION_FLAG] = True
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="observatorio-build-", dir=output.parent) as temp:
         staged = Path(temp) / "site"
@@ -526,6 +529,7 @@ def build(
         publish_json(data / "model_forecast_history.json", model_archive)
         publish_json(data / "assessment_history.json", assessment_history)
         publish_json(data / "dashboard.json", dashboard)
+        publish_json(data / NOTIFICATION_FILE, notification_context)
         publish_json(data / "system_health.json", system_health)
         publish_json(data / "observation_history.json", observation_history)
         publish_json(data / "analysis.json", analysis)
