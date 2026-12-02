@@ -19,3 +19,9 @@ A [documentação oficial Swagger](https://sws.cemaden.gov.br/PED/api/ui/swagger
 ## Encaminhamento
 
 Só após resultado real decidir se viabiliza pareamento prospectivo. Temperatura depende de fonte local com sensor apropriado e qualidade comprovada. Não criar base histórica extensa, não aproximar acumulados de chuva, não mudar risco nem pesos. Reversão: revert do PR, sem alteração do coletor recorrente ou arquivos de estado.
+
+## A01 — recuperação única da sondagem omitida
+
+Publicação real [46933535013](https://github.com/guimig/criseclimatica/actions/runs/46933535013), 14h33 BRT, commit 7937d08: build, deploy, digest 4/4 aprovados. O evento workflow_dispatch fez as duas etapas da sondagem ficarem skipped. Ainda 0/84 coincidências pluviométricas e 0 grupos com pares mínimos; não interpretar como falha da fonte CSV.
+
+Guard temporário no audit, somente primeira tentativa de main após digest aprovado, até 04/12/2026 00Z. Consulta metadados de Actions com permissão actions:read, verifica marcador e eventual push original #88, falha fechada em resposta incompleta ou consulta indisponível. Reserva artefato mínimo de 7 dias ANTES de chamar Cemaden; se falhar upload, não há consulta; reserva consome a tentativa ainda que a consulta falhe. A concorrência existente serializa publicações; reruns não repetem. Sem novo cron, sem dados brutos, sem ampliar credenciais do provedor nem repetir 401/403/429. Mesmos dois alvos, quatro chamadas delimitadas. Depois do prazo, nunca sondar automaticamente. Retirar guard após registrar resultado, ou reverter PR. Produção somente após CI.
