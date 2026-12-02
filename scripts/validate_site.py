@@ -19,6 +19,7 @@ from observatorio.risk_classification import validate_product as validate_classi
 from observatorio.defesa_civil_sc import event_window as defesa_event_window
 from observatorio.multisource import validate_product as validate_multisource
 from observatorio.campus_station import validate_product as validate_campus
+from observatorio.system_health import validate_product as validate_system_health, MAX_BYTES as HEALTH_MAX_BYTES
 
 
 def validate_frontend_assets(output: Path) -> None:
@@ -164,6 +165,11 @@ def validate(output: Path, *, fixture: bool = False) -> None:
             if not isinstance(municipality, dict) or municipality.get("ibge_code") not in registry:
                 raise ValueError("Bordering municipality does not belong to territorial registry")
     validate_classification(dashboard["risk_classification"])
+    health_path = data / "system_health.json"
+    if overview.get("system_health_published") is not True or health_path.stat().st_size > HEALTH_MAX_BYTES:
+        raise ValueError("Missing or oversized system health diagnostic")
+    validate_system_health(json.loads(health_path.read_text(encoding="utf-8")),
+                           overview["generated_at"], fixture=fixture, classification=dashboard["risk_classification"])
     if dashboard["risk_classification"] != dashboard["synthesis"].get("risk_classification"):
         raise ValueError("Home and detailed risk classifications must match")
     multisource_history = json.loads((data / "multisource_history.json").read_text(encoding="utf-8"))
