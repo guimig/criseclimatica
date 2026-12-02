@@ -65,12 +65,15 @@ def _applicable_clause(text, match):
 
 
 def qualitative_match(text, lead_days):
-    """Literal affirmative cues, never color conversion or free numeric scores."""
+    """Match affirmative clauses; a negation elsewhere is not a global veto."""
     text = fold(text)
-    if re.search(r'\b(sem|nao ha|nao existe|descartad[oa])\b.{0,55}(risco|perigo|temporal|tempestade|impacto)', text):
-        return None, None
     event_pattern = r'tempestade|temporais|temporal|alagamento|inundac|enxurrad|deslizamento|vento forte|chuva intensa|calor extremo|frio extremo|seca extrema'
-    events = [m for m in re.finditer(event_pattern, text) if _applicable_clause(text, m)]
+    negative = re.compile(r'\b(?:sem|nao ha|nao existe|nao se espera|nao se preve|nao sao esperados?|descartad[oa]s?)\b.{0,55}(?:risco|perigo|temporal|tempestade|impacto|alagamento|inundac|enxurrad|deslizamento|vento forte|chuva intensa|calor extremo|frio extremo|seca extrema)')
+    # Contrast markers may introduce a different phenomenon or territory even
+    # inside one sentence. Ambiguous clauses remain conservatively excluded.
+    clauses = [c.strip() for c in re.split(r'[.;\n]+|\b(?:mas|porem|contudo|entretanto|todavia)\b', text) if c.strip()]
+    eligible = [c for c in clauses if not negative.search(c)]
+    events = [m for c in eligible for m in re.finditer(event_pattern, c) if _applicable_clause(c, m)]
     if not events:
         return None, None
     if lead_days >= 7:
@@ -81,9 +84,10 @@ def qualitative_match(text, lead_days):
         ('amarelo', r'alagamento|destelhamento|queda de (?:arvore|galho)|interrupcao de energia|corte de energia'),
     ]
     for level, pattern in patterns:
-        for match in re.finditer(pattern, text):
-            if _applicable_clause(text, match):
-                return level, match.group(0)
+        for clause in eligible:
+            for match in re.finditer(pattern, clause):
+                if _applicable_clause(clause, match):
+                    return level, match.group(0)
     return None, None
 
 

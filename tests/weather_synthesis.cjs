@@ -20,6 +20,7 @@ assert.equal(currentStats(data,'rain_24h_mm',now).mean,20);assert.equal(currentS
 console.log('Six-level classification: real categories, expiry, no false normality, official separation and preserved station extremes passed.');
 
 assert.equal(riskLevel({...product,method_version:'araquari-risk-v2',candidates:[yellow]},now).active,'amarelo');
+assert.equal(riskLevel({...product,method_version:'araquari-risk-v5',candidates:[yellow]},now).active,'amarelo');
 
 const {riskDetailModel}=window.WeatherSynthesis;
 const expired={...yellow,reason:'Referência anterior',valid_until:new Date(now-1000).toISOString()};

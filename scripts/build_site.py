@@ -42,6 +42,7 @@ from observatorio.campus_station import collect as collect_campus, empty as camp
 from observatorio.cemaden_sensors import collect as collect_cemaden_sensors, unavailable as sensors_unavailable  # noqa: E402
 from observatorio.nasa_power import collect as collect_nasa, unavailable as nasa_unavailable  # noqa: E402
 from observatorio.notice_archive import merge_notice_archive  # noqa: E402
+from observatorio.analysis import moment as analysis_moment
 from observatorio.inmet import CatalogError, fetch_catalog, nearby_catalog, normalize_catalog, now_utc  # noqa: E402
 from observatorio.cptec import collect as collect_cptec  # noqa: E402
 from observatorio.defesa_civil_sc import collect as collect_defesa  # noqa: E402
@@ -333,7 +334,7 @@ def build(
             print(f"Aviation METAR unavailable: {type(exc).__name__}", file=sys.stderr)
             observations = unavailable_metars(locations, stamp)
     manifest["official_alerts_integrated"] = alerts["status"] == "available"
-    notice_history = merge_notice_archive(previous_notices, alerts)
+    notice_history = merge_notice_archive(previous_notices, alerts, now=analysis_moment(stamp))
     manifest["notice_archive_published"] = True
     # Never query authenticated station readings during synthetic fixture builds.
     rain = rain_unavailable(locations, stamp, "fixture_mode") if fixture is not None else collect_rain(locations, stations, stamp)
@@ -424,6 +425,14 @@ def build(
     dashboard, observation_history = summarize_dashboard(analysis, details, epagri_notices,
         epagri_bulletins, defesa_sc, stamp, previous_history=previous_dashboard_history, sensors=cemaden_sensors,
         official_alert_feed=alerts, bordering_places=bordering_places)
+    # Anchor uncertain notice lifetimes to the archived source revision, not
+    # to each successful recapture or to a new publication clock.
+    archived_notices = {r['id']: r for r in notice_history.get('records', [])}
+    for notice in dashboard.get('inmet_context', {}).get('notices', []):
+        old = archived_notices.get(notice.get('id'), {})
+        same_revision = bool(old) and old.get('revision') == notice.get('revision')
+        notice['revision_tracking'] = 'archive' if same_revision else 'unavailable'
+        notice['revision_first_seen_at'] = (old.get('revision_first_seen_at') or old.get('first_seen_at')) if same_revision else None
     comparison = compare_forecasts(details.get('araquari', {}), model_records, cptec, stamp)
     comparison['inmet'] = inmet_forecast
     model_archive = merge_archive(previous_model_archive, comparison)

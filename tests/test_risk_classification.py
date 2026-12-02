@@ -71,6 +71,46 @@ class RiskTests(unittest.TestCase):
         d['inmet_context']['notices'][0]['municipalities']=[{'location_id':'joinville'}]
         self.assertEqual(classify(d,{},STAMP)['level'],'verde')
 
+    def test_uncertain_notice_repeated_revision_does_not_renew_attention(self):
+        d=fixture()
+        d['inmet_context']['notices']=[{'id':'u','revision':1,'type':'Tempestade','lifecycle':'unverified',
+            'revision_tracking':'archive','revision_first_seen_at':iso(NOW-timedelta(hours=2)),
+            'municipalities':[{'location_id':'araquari'}]}]
+        r=classify(d,{},STAMP);validate_product(r)
+        self.assertEqual(r['level'],'amarelo')
+        self.assertEqual(r['valid_until'],iso(NOW+timedelta(hours=1)))
+        self.assertIn('inmet_pending',r['information_sufficiency']['missing_requirement_ids'])
+        d['inmet_context']['notices'][0]['revision_first_seen_at']=iso(NOW-timedelta(hours=4))
+        r=classify(d,{},STAMP);validate_product(r)
+        self.assertIsNone(r['level'])
+        self.assertIn('inmet_pending',r['information_sufficiency']['missing_requirement_ids'])
+        d['inmet_context']['notices'][0].update(revision=2,revision_first_seen_at=STAMP)
+        self.assertEqual(classify(d,{},STAMP)['level'],'amarelo')
+
+    def test_uncertain_notice_requires_fresh_local_query_and_tracking(self):
+        d=fixture()
+        d['inmet_context']['notices']=[{'id':'u','type':'Tempestade','lifecycle':'unverified',
+            'municipalities':[{'location_id':'araquari'}],'revision_tracking':'unavailable'}]
+        r=classify(d,{},STAMP)
+        self.assertIsNone(r['level'])
+        self.assertIn('inmet_pending',r['information_sufficiency']['missing_requirement_ids'])
+        d['inmet_context']['notices'][0].update(revision_tracking='archive',revision_first_seen_at=STAMP)
+        d['inmet_context']['status']='stale'
+        d['source_status'].clear()
+        self.assertIsNone(classify(d,{},STAMP)['level'])
+
+    def test_information_coverage_is_separate_from_positive_risk(self):
+        d=fixture()
+        self.assertEqual(classify(d,{},STAMP)['information_sufficiency']['status'],'complete_monitored_requirements')
+        d['synthesis']['observations'].clear()
+        d['synthesis']['signals']=[{**evidence('source','420130701A','gust_kmh',50,STAMP,unit='km/h'),'band':1}]
+        r=classify(d,{},STAMP);validate_product(r)
+        self.assertEqual(r['level'],'amarelo')
+        self.assertEqual(r['information_sufficiency']['status'],'limited_monitored_requirements')
+        self.assertIn('rain_1h_mm',r['information_sufficiency']['missing_requirement_ids'])
+        r['information_sufficiency']['missing_requirement_ids']=[]
+        with self.assertRaisesRegex(ValueError,'sufficiency'):validate_product(r)
+
     def test_expired_or_failed_warning_query_cannot_create_notice_or_green(self):
         d=fixture();d['source_status'][0]['reference_at']=iso(NOW-timedelta(hours=7));d['inmet_context']['status']='unavailable'
         self.assertIsNone(classify(d,{},STAMP)['level'])

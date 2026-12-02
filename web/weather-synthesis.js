@@ -16,7 +16,7 @@
   const riskNames={verde:'Normalidade',azul:'Preparação',amarelo:'Atenção',laranja:'Alerta',vermelho:'Alerta máximo',roxo:'Calamidade'};
   function riskLevel(product,now=Date.now()){
     const neutral={color:'neutral',active:null,title:'Sem classificação',kind:'Dados parciais',reason:'Faltam referências atuais para definir o nível.'};
-    if(!product||!['araquari-risk-v2','araquari-risk-v3','araquari-risk-v4'].includes(product.method_version)||product.kind!=='consultative_risk_level_not_official_decision'||product.official_level!==null||!Array.isArray(product.candidates))return neutral;
+    if(!product||!['araquari-risk-v2','araquari-risk-v3','araquari-risk-v4','araquari-risk-v5'].includes(product.method_version)||product.kind!=='consultative_risk_level_not_official_decision'||product.official_level!==null||!Array.isArray(product.candidates))return neutral;
     if(Date.parse(product.generated_at)>now+600000)return neutral;
     const order=Object.keys(riskNames);
     const candidates=product.candidates.filter(c=>c&&order.includes(c.level)&&c.level!=='roxo'&&typeof c.reason==='string'&&Array.isArray(c.evidence)&&c.evidence.length&&live(c,now)).sort((a,b)=>order.indexOf(b.level)-order.indexOf(a.level));

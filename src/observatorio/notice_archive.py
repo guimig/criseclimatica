@@ -100,6 +100,11 @@ def merge_notice_archive(previous: dict[str, Any] | None, alerts: dict[str, Any]
         for key, observed in current.items():
             if key in records:
                 row = records[key]
+                if observed["revision"] > row["revision"] and not observed["retained_previous"]:
+                    row["revision_first_seen_at"] = stamp
+                elif "revision_first_seen_at" not in row:
+                    # Migration: do not manufacture a new start from recapture.
+                    row["revision_first_seen_at"] = row["first_seen_at"]
                 if observed["revision"] >= row["revision"]:
                     for field in ("revision", "type", "severity", "window_as_reported", "municipality_ids", "start_at", "end_at", "start_as_reported", "end_as_reported", "validity_hours", "duration_kind"):
                         row[field] = observed[field]
@@ -110,6 +115,7 @@ def merge_notice_archive(previous: dict[str, Any] | None, alerts: dict[str, Any]
                 row["present_in_latest_successful_feed"] = not observed["retained_previous"]
             else:
                 records[key] = {**observed, "first_seen_at": stamp, "last_seen_at": stamp,
+                                "revision_first_seen_at": stamp,
                                 "present_in_latest_successful_feed": not observed["retained_previous"], "cancelled_explicitly": False}
     # A network failure cannot prove a notice ended, so leave previous visibility intact.
     if len(records) > MAX_RECORDS:
