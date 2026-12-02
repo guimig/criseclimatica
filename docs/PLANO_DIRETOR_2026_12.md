@@ -17,12 +17,12 @@ Araquari é o foco; preservar GitHub Pages, atualização de 30 minutos, quatro 
 | --- | --- | --- | --- |
 | C01 | P0 | Diagnóstico por fonte, requisitos ausentes, histórico diário limitado, contrato e validação | PR #76 integrado; 480 testes e publicação real aprovados |
 | C02 | P0 | Causas das lacunas IFC, sondagem bruta/agregada, flags, recuperação sem afrouxar critérios | PR #77 integrado; 483 testes e publicação real aprovados; estação permanece desatualizada |
-| C03 | P0 | Suficiência separada do risco, expiração e interpretação textual sem falsa normalidade | PR #78 integrado; 484 testes na branch e UX aprovados; verificar publicação |
-| C04 | P1 | Recuperar fontes oficiais, ou documentar bloqueios legítimos | PR #79 em homologação; bloqueios externos documentados |
-| C05 | P1 | Equivalência temporal/espacial e elegibilidade observacional | Primeira entrega em homologação |
-| C06 | P1 | Verificação de previsões por horizonte e variável, amostras compactas | Pendente |
-| C07 | P2 | Eficiência, limites, segurança, recuperação, sem crescimento desnecessário | Pendente |
-| C08 | P2 | Contrato, notificações e recuperação do Telegram | Pendente |
+| C03 | P0 | Suficiência separada do risco, expiração e interpretação textual sem falsa normalidade | PR #78 integrado; 484 testes na branch, UX e publicação real aprovados |
+| C04 | P1 | Recuperar fontes oficiais, ou documentar bloqueios legítimos | PR #79 integrado; 486 testes na branch e publicação real aprovada; bloqueios externos documentados |
+| C05 | P1 | Equivalência temporal/espacial e elegibilidade observacional | PR #80 integrado; 491 testes na branch; verificar publicação |
+| C06 | P1 | Verificação de previsões por horizonte e variável, amostras compactas | PR #81; primeira falha de teste corrigida; CI integrado pendente |
+| C07 | P2 | Eficiência, limites, segurança, recuperação, sem crescimento desnecessário | PR #82 integrado; orçamento e CI; verificar bytes reais |
+| C08 | P2 | Contrato, notificações e recuperação do Telegram | PR Telegram #10 em homologação |
 | C09 | P2 | Interface de suficiência, saúde das fontes, gráficos e testes visuais | Pendente |
 | C10 | P3 | Expansão analítica/territorial condicionada à evidência de benefício | Pendente |
 
@@ -48,3 +48,13 @@ Próxima etapa: confirmar CI e publicação do PR C01, verificar JSON e nível f
 - C04: [PR #79](https://github.com/guimig/criseclimatica/pull/79) independente, CI a confirmar. Não equivale à recuperação das fontes.
 - C05: [equivalência observacional](C05_EQUIVALENCIA_OBSERVACIONAL_2026_12_02.md), primeira entrega. Verificar CI e publicar; completar metadados externos quando disponíveis.
 - Próximo C06; retomar C04/C05 pelos PRs abertos, conferir a versão real publicada e não inferir sucesso de uma fonte a partir de workflow verde.
+
+## Retomada adicional — 02/12/2026
+
+- C03: [publicação v5](https://github.com/guimig/criseclimatica/actions/runs/46921217904) aprovada, 487 testes combinados, nível final amarelo com requisitos completos no log real, IFC stale. Isso não demonstra ausência de perigo ou recuperação do instrumento.
+- C04: [PR #79](https://github.com/guimig/criseclimatica/pull/79), e0475b6; [CI](https://github.com/guimig/criseclimatica/actions/runs/46921161792) 486 testes; [publicação](https://github.com/guimig/criseclimatica/actions/runs/46921777900) aprovada. Bloqueios externos permanecem.
+- C05: [PR #80](https://github.com/guimig/criseclimatica/pull/80), f9fbfa5, [CI](https://github.com/guimig/criseclimatica/actions/runs/46921833645) 491 testes. [Publicação](https://github.com/guimig/criseclimatica/actions/runs/46922324459) a confirmar.
+- C06: [PR #81](https://github.com/guimig/criseclimatica/pull/81); [CI inicial](https://github.com/guimig/criseclimatica/actions/runs/46922257578) falhou num teste que expirava pela avaliação e não pelo alvo. Teste corrigido; consulta de temperatura indexada. [Método](C06_VERIFICACAO_PREVISOES_2026_12_02.md). Reconciliado com C07, CI combinado obrigatório.
+- C07: [PR #82](https://github.com/guimig/criseclimatica/pull/82), 58c44d3; [CI](https://github.com/guimig/criseclimatica/actions/runs/46922619597) aprovado; [orçamento](C07_ORCAMENTO_PUBLICACAO_2026_12_02.md). Conferir tamanhos reais antes de novos ajustes.
+- C08: [PR Telegram #10](https://github.com/guimig/Telegram-criseclimatica/pull/10), validade efetiva e cobertura v5; testar CI e execução normal, sem teste de mensagem real. Sem mudança de cron/grupo.
+- Próximo: confirmar C05/C07 produção e C06/C08 CI, avançar C09. C10 depende de amostras e fontes suficientes, não é ampliação automática.
