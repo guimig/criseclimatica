@@ -20,6 +20,7 @@ from observatorio.defesa_civil_sc import event_window as defesa_event_window
 from observatorio.multisource import validate_product as validate_multisource
 from observatorio.campus_station import validate_product as validate_campus
 from observatorio.system_health import validate_product as validate_system_health, MAX_BYTES as HEALTH_MAX_BYTES
+from observatorio.forecast_verification import validate_product as validate_forecast_verification, MAX_BYTES as VERIFICATION_MAX_BYTES
 
 
 def validate_frontend_assets(output: Path) -> None:
@@ -178,6 +179,11 @@ def validate(output: Path, *, fixture: bool = False) -> None:
             or len(multisource_history.get("records", [])) > 6000
             or overview.get("multisource_history_published") is not True):
         raise ValueError("Invalid normalized observation history")
+    verification_path = data / "forecast_verification.json"
+    if overview.get("forecast_verification_published") is not True or verification_path.stat().st_size > VERIFICATION_MAX_BYTES:
+        raise ValueError("Missing or oversized forecast verification")
+    validate_forecast_verification(json.loads(verification_path.read_text(encoding="utf-8")),
+                                   overview["generated_at"], fixture=fixture, history=multisource_history)
     policy = dashboard.get("assessment", {})
     allowed_levels = ("verde", "azul", "amarelo", "laranja", "vermelho", "roxo")
     if (policy.get("suggested_level") not in (None, *allowed_levels)
