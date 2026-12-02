@@ -21,7 +21,10 @@ def sample(stamp=STAMP, previous=None, fixture=False, status="available", **kwar
     feeds["inmet_catalog"]["catalog_status"] = "cached"
     feeds["epagri_geo"].update(status="cached", retrieved_at=OLD)
     feeds["inmet_notices"].update(status="no_recent_notices", retrieved_at=stamp)
-    feeds["defesa_sc"].update(status="unavailable", last_attempt_at=OLD)
+    feeds["defesa_sc"].update(status="unavailable", last_attempt_at=OLD,
+        attempt_state="retry_deferred", next_attempt_at="2026-12-02T16:00:00Z")
+    feeds["inmet_archive"].update(status="stale", latest_observation_at=OLD,
+        archive_fetch_state="retry_deferred", last_download_outcome="download_failed")
     classification = {"level": None, "method_version": "v4", "basis": "insufficient_current_evidence",
                       "valid_until": None, "requirements": [
                           {"id": "rain_24h_mm", "available": False},
@@ -41,6 +44,10 @@ class SystemHealthTests(unittest.TestCase):
         self.assertEqual(rows["campus_ifc"]["coverage"]["available"], 20)
         self.assertEqual(rows["epagri_geo"]["last_successful_check_at"], OLD)
         self.assertEqual(rows["defesa_sc"]["reported_attempt_at"], OLD)
+        self.assertEqual(rows["defesa_sc"]["attempt_state"], "retry_deferred")
+        self.assertEqual(rows["defesa_sc"]["next_attempt_at"], "2026-12-02T16:00:00Z")
+        self.assertEqual(rows["inmet_archive"]["reference_kind"], "delayed_regional_observation")
+        self.assertEqual(rows["inmet_archive"]["last_download_outcome"], "download_failed")
         self.assertIsNone(rows["defesa_sc"]["last_successful_check_at"])
         self.assertEqual(data["risk"]["missing_requirements"], ["rain_24h_mm"])
         self.assertEqual(data["daily"][0]["publications"], 1)

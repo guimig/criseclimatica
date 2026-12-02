@@ -315,7 +315,8 @@ def _download_year(year: int, *, timeout: int = 80) -> bytes:
 def unavailable_archive(checked_at: str, status: str = "unavailable") -> dict[str, Any]:
     return {"schema_version": 1, "kind": KIND, "status": status, "checked_at": checked_at,
             "last_attempt_at": checked_at, "retrieved_at": None, "archive_year": _moment(checked_at).year,
-            "latest_observation_at": None,
+            "latest_observation_at": None, "last_download_at": None,
+            "archive_fetch_state": "not_attempted", "last_download_outcome": None,
             "source": {"id": "inmet-annual", "name": "INMET - arquivo anual de automaticas", "url": SOURCE_PAGE},
             "stations": [], "locations": [],
             "notice": "Arquivo anual oficial de leituras horarias, publicado com atraso. Nunca representa chuva em tempo real."}
@@ -395,19 +396,26 @@ def collect_archive(locations: list[dict], catalog: dict, checked_at: str, *,
         since_download = age_of(previous.get("retrieved_at"))
         since_attempt = age_of(previous.get("last_attempt_at"))
         if previous.get("stations") and timedelta(0) <= since_download < timedelta(days=CACHE_DAYS):
-            return _present(previous, checked_at, cached=True, locations=locations)
+            return _present({**previous, "archive_fetch_state": "cache_reused"}, checked_at, cached=True, locations=locations)
         if (timedelta(0) <= since_attempt < timedelta(hours=RETRY_HOURS) and
-                (previous.get("stations") or previous.get("station_discovery_version") == 2)):
-            return _present(previous, checked_at, cached=True, locations=locations) if previous.get("stations") else {**previous, "checked_at": checked_at}
+                (previous.get("stations") or previous.get("station_discovery_version") == 2
+                 or previous.get("last_download_outcome") in ("download_failed", "parse_failed"))):
+            return _present({**previous, "archive_fetch_state": "retry_deferred"}, checked_at, cached=True, locations=locations)
+    phase = "download"
+    downloaded_at = None
     try:
         # An incomplete or legacy INMET JSON catalogue must not stop us from
         # discovering genuine local A-code stations in the official ZIP itself.
         data = fixture_zip if fixture_zip is not None else _download_year(year)
+        downloaded_at = checked_at
+        phase = "parse"
         stations = parse_annual_zip(data, selected, now, locations=locations)
         if not stations:
             result = unavailable_archive(checked_at, "no_nearby_stations")
             result["station_discovery_version"] = 2
-            return result
+            result.update(archive_fetch_state="attempted", last_download_outcome="no_local_stations",
+                          last_download_at=downloaded_at)
+            return _present(result, checked_at, locations=locations)
         closest: list[dict] = []
         for place in locations:
             matching = sorted(({"code": row["code"], "distance_km": round(haversine_km(
@@ -419,13 +427,19 @@ def collect_archive(locations: list[dict], catalog: dict, checked_at: str, *,
         result = unavailable_archive(checked_at)
         result.update({"stations": stations, "locations": closest, "retrieved_at": checked_at,
                        "station_discovery_version": 2, "last_attempt_at": checked_at,
-                       "latest_observation_at": latest})
+                       "latest_observation_at": latest, "archive_fetch_state": "attempted",
+                       "last_download_outcome": "parsed", "last_download_at": downloaded_at})
         return _present(result, checked_at, locations=locations)
     except (InmetArchiveError, ValueError, TypeError) as exc:
         # Status is honest and does not reveal token or internal URL query strings.
         print(f"INMET annual archive: {type(exc).__name__}")
+        outcome = "download_failed" if phase == "download" else "parse_failed"
+        last_download = downloaded_at or ((previous.get("last_download_at") or previous.get("retrieved_at")) if previous_ok else None)
         if previous_ok and previous.get("stations"):
-            return _present({**previous, "last_attempt_at": checked_at}, checked_at, cached=True, locations=locations)
+            return _present({**previous, "last_attempt_at": checked_at, "archive_fetch_state": "attempted",
+                             "last_download_outcome": outcome, "last_download_at": last_download},
+                            checked_at, cached=True, locations=locations)
         result = unavailable_archive(checked_at)
-        result["diagnostic"] = "archive_not_readable_or_not_published"
-        return result
+        result.update(diagnostic="archive_not_readable_or_not_published", archive_fetch_state="attempted",
+                      last_download_outcome=outcome, last_download_at=last_download)
+        return _present(result, checked_at, locations=locations)

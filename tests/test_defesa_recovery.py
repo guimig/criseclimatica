@@ -84,6 +84,19 @@ class DefesaRecoveryTests(unittest.TestCase):
         urls=[c.args[0] for c in request.call_args_list]
         self.assertIn(ALERTAS,urls);self.assertNotIn(PORTAL,urls)
 
+    def test_partial_empty_response_never_claims_complete_negative_query(self):
+        from observatorio.defesa_civil_sc import FEEDS
+        def fetch(url, **kwargs):
+            if url == FEEDS["alerta_publicado"]:
+                return b"<rss><channel></channel></rss>"
+            raise CivilDefenseError("timeout")
+        with patch("observatorio.defesa_civil_sc._download", side_effect=fetch):
+            result = collect(LOCATIONS, STAMP)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["publications"], [])
+        self.assertEqual(result["attempt_state"], "attempted")
+        self.assertTrue(result["source_diagnostics"])
+
     def test_completed_source_failure_keeps_previous_original_clock(self):
         with patch('observatorio.defesa_civil_sc._download',return_value=json.dumps(payload()).encode()):previous=collect(LOCATIONS,STAMP)
         later=(NOW+timedelta(minutes=30)).isoformat().replace('+00:00','Z')
@@ -105,6 +118,7 @@ class DefesaRecoveryTests(unittest.TestCase):
             skipped = collect(LOCATIONS, (NOW+timedelta(minutes=10)).isoformat(), previous=first)
             self.assertEqual(request.call_count, calls)
             self.assertEqual(skipped['last_attempt_at'], STAMP)
+            self.assertEqual(skipped['attempt_state'], "retry_deferred")
             self.assertEqual(skipped['status'], 'unavailable')
             second = collect(LOCATIONS, (NOW+timedelta(minutes=31)).isoformat(), previous=skipped)
             self.assertGreater(request.call_count, calls)
