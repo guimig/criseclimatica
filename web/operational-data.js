@@ -23,6 +23,25 @@
       failures:Number.isInteger(r.consecutive_failed_publications)&&r.consecutive_failed_publications>0?`${r.consecutive_failed_publications} publicação(ões) seguidas com falha/desatualização`:'',
       retry:r.attempt_state==='retry_deferred'?'Retentativa adiada'+(validClock(r.next_attempt_at)?' até '+date(r.next_attempt_at):''):''}));
   }
+  function cadenceSummary(data){
+    const c=data?.publication_cadence;
+    if(!c)return null; // legacy product or missing diagnostic
+    const step=1800000,first=Date.parse(c.first_slot_at),last=Date.parse(c.open_slot_at),generated=Date.parse(data.generated_at);
+    if(c.kind!=='nominal_generation_slots_not_continuous_availability'||c.version!==1||c.slot_minutes!==30
+      ||c.retention_slots!==1440||!['initialized','continued','restarted_after_unavailable'].includes(c.continuity_status)
+      ||![first,last,generated].every(Number.isFinite)||first%step!==0||last%step!==0
+      ||last!==Math.floor(generated/step)*step||first>last||(last-first)/step>=1440
+      ||!Array.isArray(c.observed_slot_ids)||!c.observed_slot_ids.length||c.observed_slot_ids.length>1440)return null;
+    const slots=c.observed_slot_ids,start=first/step,current=last/step,expected=current-start;
+    if(slots.some((v,i)=>!Number.isInteger(v)||v<start||v>current||(i>0&&slots[i-1]>=v))||slots.at(-1)!==current
+      ||c.closed_slots_expected!==expected||c.closed_slots_observed!==slots.length-1
+      ||c.closed_slots_without_generation!==expected-slots.length+1)return null;
+    const prefix='Desde '+date(c.first_slot_at)+': ';
+    return {status:expected?'measured':'initializing',continuity:c.continuity_status,
+      label:expected?prefix+c.closed_slots_observed+'/'+expected+' janelas fechadas de 30 min com geração registrada; '+c.closed_slots_without_generation+' sem geração registrada.'
+        :prefix+'ainda não há janelas fechadas para avaliar.',
+      note:'A janela atual não entra na contagem. Trata-se de cobertura nominal de gerações, não de disponibilidade contínua do site.'};
+  }
   function verificationRows(data){
     if(data?.location_id!=='araquari'||!Array.isArray(data.captures)||data.captures.length>450||!Array.isArray(data.metrics)||data.metrics.length>54)return null;
     if(data.metrics.some(m=>!m||!models[m.model]||!stations[m.station]||![24,48,72].includes(m.horizon_hours)||!['precipitation_mm','temperature_c'].includes(m.variable)
@@ -47,6 +66,11 @@
       table(host,['Produto','Estado na publicação','Referência e consulta','Cobertura'],rows.map(r=>[[r.source],[r.status,r.failures,r.retry],[r.reference,r.lastSuccess],[r.coverage]]));
       const last=Array.isArray(data.daily)?data.daily.at(-1):null;
       if(Number.isInteger(last?.publications))host.append(el('p',`${last.publications} publicação(ões) registradas no último dia amostrado.`));
+      const cadence=cadenceSummary(data);
+      if(cadence){
+        if(cadence.continuity==='restarted_after_unavailable')host.append(el('p','A cobertura de janelas foi reiniciada após indisponibilidade do histórico.'));
+        host.append(el('p',cadence.label),el('p',cadence.note));
+      }else if(data.publication_cadence!==undefined&&data.publication_cadence!==null)host.append(el('p','Cobertura nominal de gerações não verificável.'));
     }else{
       const rows=verificationRows(data);if(!rows)throw Error('contrato');
       if(['history_unavailable','invalid_previous'].includes(data.recovery_status))host.append(el('p','Continuidade amostral reiniciada: histórico anterior indisponível.'));
@@ -83,7 +107,7 @@
     document.addEventListener('visibilitychange',load);
     window.addEventListener('online',load);
   }
-  window.OperationalData={matches,healthRows,verificationRows};
+  window.OperationalData={matches,healthRows,verificationRows,cadenceSummary};
   attach('operational-health-panel','operational-health-data','system_health_published','./data/system_health.json','araquari_system_health_not_meteorological_risk','health');
   attach('verification-panel','verification-data','forecast_verification_published','./data/forecast_verification.json','araquari_sampled_forecast_observation_verification','verification');
 })();

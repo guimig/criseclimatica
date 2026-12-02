@@ -54,3 +54,26 @@ const evaluation={location_id:'araquari',captures:[{}],metrics:[{model:'best_mat
 assert.equal(verificationRows(evaluation)[0].mae,'—');
 assert.equal(verificationRows({...evaluation,metrics:[{...evaluation.metrics[0],mae:0}]}),null);
 console.log('Operational disclosure contracts and time-sensitive coverage passed.');
+
+const {cadenceSummary}=window.OperationalData;
+const slot=1800000,base=Math.floor(now/slot);
+const cadence={kind:'nominal_generation_slots_not_continuous_availability',version:1,slot_minutes:30,retention_slots:1440,
+ continuity_status:'continued',first_slot_at:new Date((base-4)*slot).toISOString(),open_slot_at:new Date(base*slot).toISOString(),
+ observed_slot_ids:[base-4,base-2,base],closed_slots_expected:4,closed_slots_observed:2,closed_slots_without_generation:2};
+const sampleCadence={generated_at:stamp,publication_cadence:cadence};
+assert.equal(cadenceSummary(sampleCadence).status,'measured');
+assert.match(cadenceSummary(sampleCadence).label,/2\/4 janelas fechadas/);
+assert.match(cadenceSummary(sampleCadence).note,/não de disponibilidade contínua/);
+assert.equal(cadenceSummary({generated_at:stamp}),null);
+for(const bad of [
+ {...cadence,closed_slots_observed:4},
+ {...cadence,observed_slot_ids:[base-4,base-4,base]},
+ {...cadence,observed_slot_ids:[base-4,base+1]},
+ {...cadence,first_slot_at:new Date((base-1440)*slot).toISOString()},
+ {...cadence,open_slot_at:new Date((base+1)*slot).toISOString()}
+])assert.equal(cadenceSummary({...sampleCadence,publication_cadence:bad}),null);
+const initial={...cadence,first_slot_at:cadence.open_slot_at,observed_slot_ids:[base],
+ closed_slots_expected:0,closed_slots_observed:0,closed_slots_without_generation:0,continuity_status:'restarted_after_unavailable'};
+assert.equal(cadenceSummary({...sampleCadence,publication_cadence:initial}).status,'initializing');
+assert.match(cadenceSummary({...sampleCadence,publication_cadence:initial}).label,/não há janelas fechadas/);
+console.log('Nominal cadence shows closed slots only, rejects corrupt counts, and does not equate gaps with continuous downtime.');
