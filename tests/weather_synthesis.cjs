@@ -76,6 +76,8 @@ const sameReason={...orange,valid_until:until};
 assert.equal(riskDetailModel({...snapshot,candidates:[sameReason,orange]},now).validUntil,orange.valid_until);
 // Home and details use the same snapshot even if the contextual forecast has expired.
 global.WeatherSynthesis=window.WeatherSynthesis;
+// Load the CommonJS functions without booting the browser dashboard in a stub DOM.
+delete global.document;
 const {riskPresentation}=require('../web/dashboard.js');
 const context={generated_at:stamp,valid_until:new Date(now-1).toISOString(),risk_classification:snapshot};
 assert.equal(riskPresentation(context,now).active,'laranja');
