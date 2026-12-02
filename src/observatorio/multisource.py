@@ -142,24 +142,84 @@ def counter_window(records, hours, stamp):
                     interval_uncertainty_minutes=5, threshold_eligible=False)
 
 
+# Explicit descriptive comparison tolerances, not validated meteorological
+# equivalence or thresholds for institutional action. Rain windows must have
+# their declared duration; daily counters and instantaneous values stay apart.
+STAT_RULES = {
+    'rain_1h_mm': ('mm', 1, 10, 0, 500),
+    'rain_24h_mm': ('mm', 24, 30, 0, 1500),
+    'rain_daily_mm': ('mm', 0, 10, 0, 2000),
+    'rain_intensity_mmh': ('mm/h', 0, 10, 0, 2000),
+    'wind_kmh': ('km/h', 0, 10, 0, 400),
+    'gust_kmh': ('km/h', 0, 10, 0, 450),
+    'temperature_c': ('°C', 0, 15, -50, 65),
+    'humidity_pct': ('%', 0, 15, 0, 100),
+    'pressure_hpa': ('hPa', 0, 15, 800, 1100),
+}
+
+
 def statistics(rows, variable, stamp):
+    """One newest compatible measurement per local station, equal weights.
+
+    Preserve individual evidence outside the descriptive cohort. Proximity
+    in time does not establish equal exposure, calibration or spatial coverage.
+    """
     now = moment(stamp)
-    selected = [r for r in rows if r['variable'] == variable and now < moment(r['valid_until']) and moment(r['end_at']) <= now]
-    if not selected: return {'variable': variable, 'status': 'unavailable', 'members': [], 'station_count': 0}
-    latest = max(moment(r['end_at']) for r in selected)
-    cohort = [r for r in selected if latest-moment(r['end_at']) <= timedelta(minutes=30)]
-    unique, conflicts = {}, set()
-    for r in sorted(cohort, key=lambda r: r['end_at']):
-        key = r['station']
-        if key in unique and unique[key]['end_at'] == r['end_at'] and unique[key]['value'] != r['value']: conflicts.add(key)
-        unique[key] = r
-    members = [r for k, r in sorted(unique.items()) if k not in conflicts]
-    if not members: return {'variable': variable, 'status': 'unavailable', 'members': [], 'station_count': 0}
-    values = [r['value'] for r in members]
-    return {'variable': variable, 'status': 'available', 'station_count': len(members), 'unit': members[0]['unit'],
-            'mean': round(mean(values), 3), 'median': round(median(values), 3), 'minimum': min(values), 'maximum': max(values),
-            'members': members, 'weighting': 'equal_per_station', 'excluded_time_count': len(selected)-len(cohort),
-            'period_note': 'Same nominal interval; endpoints within 30 min. Counter-derived intervals retain 5 min uncertainty.'}
+    unit, hours, minutes, lo, hi = STAT_RULES[variable]
+    rejected = {}
+    def reject(reason):
+        rejected[reason] = rejected.get(reason, 0) + 1
+
+    grouped = {}
+    for r in rows:
+        if not isinstance(r, dict) or r.get('variable') != variable:
+            continue
+        a, b, expiry = (moment(r.get(k)) for k in ('start_at', 'end_at', 'valid_until'))
+        if r.get('station') not in STATIONS or r.get('scope') != 'araquari' or r.get('nature') != 'observation':
+            reject('not_local_registered_observation'); continue
+        if r.get('unit') != unit or not valid_number(r.get('value'), lo, hi) or r.get('weight') != 1:
+            reject('invalid_unit_value_or_weight'); continue
+        if not a or not b or not expiry or not a <= b <= now < expiry:
+            reject('invalid_future_or_expired_time'); continue
+        if b-a != timedelta(hours=hours):
+            reject('incompatible_nominal_interval'); continue
+        grouped.setdefault(r['station'], []).append((b, r))
+
+    unique = []
+    for station, items in sorted(grouped.items()):
+        newest = max(b for b, _ in items)
+        candidates = [r for b, r in items if b == newest]
+        signatures = {(r['value'], r.get('method'), r.get('interval_uncertainty_minutes'),
+                       r.get('aggregation')) for r in candidates}
+        if len(signatures) != 1:
+            reject('conflicting_latest_station_readings'); continue
+        unique.append((newest, candidates[0]))
+
+    latest = max((b for b, _ in unique), default=None)
+    members = [r for b, r in unique if latest-b <= timedelta(minutes=minutes)] if latest else []
+    span = (latest-min(moment(r['end_at']) for r in members)).total_seconds()/60 if members else None
+    excluded = len(unique)-len(members)
+    result = {'variable': variable, 'status': 'unavailable', 'members': [], 'station_count': 0,
+              'comparison': {'policy': 'local_station_cohort_v2', 'nominal_hours': hours,
+                             'maximum_endpoint_difference_minutes': minutes,
+                             'actual_endpoint_difference_minutes': span,
+                             'reference_end_at': iso(latest) if latest else None,
+                             'eligible_station_count_before_time_filter': len(unique),
+                             'exclusions': rejected,
+                             'spatial_scope': 'station_points_not_municipal_mean',
+                             'representativeness': 'not_established',
+                             'interval_methods': sorted({r.get('method') or 'unknown' for r in members}),
+                             'interval_uncertainty_minutes': max((r.get('interval_uncertainty_minutes') or 0 for r in members), default=0),
+                             'instrumental_equivalence': 'not_established'},
+              'excluded_time_count': excluded,
+              'period_note': f'Same nominal interval; station endpoints within {minutes} min. Instrumental and spatial equivalence not established.'}
+    if members:
+        values = [r['value'] for r in members]
+        result.update(status='available', station_count=len(members), unit=unit,
+                      mean=round(mean(values), 3), median=round(median(values), 3),
+                      minimum=min(values), maximum=max(values), members=members,
+                      weighting='equal_per_station')
+    return result
 
 
 def select_forecast(comparison, stamp, archive=None):

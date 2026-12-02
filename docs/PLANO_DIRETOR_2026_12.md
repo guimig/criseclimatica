@@ -15,11 +15,11 @@ Araquari é o foco; preservar GitHub Pages, atualização de 30 minutos, quatro 
 
 | Ciclo | Prioridade | Entrega/aceite | Estado inicial |
 | --- | --- | --- | --- |
-| C01 | P0 | Diagnóstico por fonte, requisitos ausentes, histórico diário limitado, contrato e validação | PR #76 integrado; 480 testes aprovados; primeira publicação real a verificar |
-| C02 | P0 | Causas das lacunas IFC, sondagem bruta/agregada, flags, recuperação sem afrouxar critérios | Código e testes no PR; produção e diagnóstico da origem pendentes |
-| C03 | P0 | Suficiência separada do risco, expiração e interpretação textual sem falsa normalidade | Pendente |
-| C04 | P1 | Recuperar fontes oficiais, ou documentar bloqueios legítimos | Pendente |
-| C05 | P1 | Equivalência temporal/espacial e elegibilidade observacional | Pendente |
+| C01 | P0 | Diagnóstico por fonte, requisitos ausentes, histórico diário limitado, contrato e validação | PR #76 integrado; 480 testes e publicação real aprovados |
+| C02 | P0 | Causas das lacunas IFC, sondagem bruta/agregada, flags, recuperação sem afrouxar critérios | PR #77 integrado; 483 testes e publicação real aprovados; estação permanece desatualizada |
+| C03 | P0 | Suficiência separada do risco, expiração e interpretação textual sem falsa normalidade | PR #78 integrado; 484 testes na branch e UX aprovados; verificar publicação |
+| C04 | P1 | Recuperar fontes oficiais, ou documentar bloqueios legítimos | PR #79 em homologação; bloqueios externos documentados |
+| C05 | P1 | Equivalência temporal/espacial e elegibilidade observacional | Primeira entrega em homologação |
 | C06 | P1 | Verificação de previsões por horizonte e variável, amostras compactas | Pendente |
 | C07 | P2 | Eficiência, limites, segurança, recuperação, sem crescimento desnecessário | Pendente |
 | C08 | P2 | Contrato, notificações e recuperação do Telegram | Pendente |
@@ -39,3 +39,12 @@ Próxima etapa: confirmar CI e publicação do PR C01, verificar JSON e nível f
 - Diagnóstico: contagens, limites atingidos, primeiro/último timestamp, maior lacuna, margens e idade por chave; sem armazenar telemetria bruta. Sondagem com mesmo período/limites 300 e 1000 e duas metades para separar truncamento de ausência de dados.
 - Correção: flag de suspeita ausente não é mudança comprovada. Falta de evidência continua impedindo validação do bloco, mas pode ser recuperada; mudanças observadas continuam com veto duro. Vetos antigos combinados preservados por prudência. Uma consulta de reparo existente pode recuperar até três lacunas elegíveis adjacentes sem aumentar teto de chamadas ou enfraquecer critérios. Flags termohigrométricas agora registram ausências e negatividades individualmente.
 - Próximo: confirmar CI, logs da sondagem segmentada, merge e primeira publicação. Verificar resultado real C01/C02. Persistindo atraso/flags ausentes, encaminhar aos responsáveis pela estação para diagnóstico de firmware, transmissão e calibração. C03: rever expiração de avisos de validade incerta e negações por cláusula, separar suficiência da classificação sem mudar regras institucionais. Reversão: revert do commit C02; formato atual é aditivo, histórico de vetos permanece.
+
+## Retomada consolidada — 02/12/2026
+
+- C01: [PR #76](https://github.com/guimig/criseclimatica/pull/76), a43777a; [publicação real](https://github.com/guimig/criseclimatica/actions/runs/46919355048) aprovada. Log exibe classificação final e requisitos faltantes.
+- C02: [PR #77](https://github.com/guimig/criseclimatica/pull/77), 8fbbe76; [CI](https://github.com/guimig/criseclimatica/actions/runs/46919749817) 483 testes; [publicação real](https://github.com/guimig/criseclimatica/actions/runs/46920423547) aprovada. Sondagem: 300 vs 416 vs 226+190=416, maior lacuna interna 496s. Última telemetria original com ~142 min de atraso na sondagem. Produção posterior: consulta bruta de uma hora sem amostras, nenhuma lacuna reparada; não se presume causa física nem se afrouxam critérios. Encaminhamento ao responsável pela estação.
+- C03: [PR #78](https://github.com/guimig/criseclimatica/pull/78), 391fce6, [CI](https://github.com/guimig/criseclimatica/actions/runs/46920342069) 484 testes na branch independente, [UX](https://github.com/guimig/criseclimatica/actions/runs/46920342075) aprovada. [Publicação](https://github.com/guimig/criseclimatica/actions/runs/46921217904) a confirmar. Ver [metodologia v5](C03_CLASSIFICACAO_V5_2026_12_02.md).
+- C04: [PR #79](https://github.com/guimig/criseclimatica/pull/79) independente, CI a confirmar. Não equivale à recuperação das fontes.
+- C05: [equivalência observacional](C05_EQUIVALENCIA_OBSERVACIONAL_2026_12_02.md), primeira entrega. Verificar CI e publicar; completar metadados externos quando disponíveis.
+- Próximo C06; retomar C04/C05 pelos PRs abertos, conferir a versão real publicada e não inferir sucesso de uma fonte a partir de workflow verde.
