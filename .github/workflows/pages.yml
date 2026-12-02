@@ -25,6 +25,7 @@ jobs:
     outputs:
       refresh: ${{ steps.freshness.outputs.refresh }}
       artifact_name: github-pages-${{ github.run_attempt }}
+      audit_contract: ${{ steps.audit_contract.outputs.audit_contract }}
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
@@ -58,6 +59,10 @@ jobs:
       - name: Verify dataset integrity
         if: steps.freshness.outputs.refresh == 'true'
         run: python scripts/validate_site.py --output dist
+      - name: Prepare read-only public delivery audit
+        id: audit_contract
+        if: steps.freshness.outputs.refresh == 'true'
+        run: python scripts/audit_publication.py prepare --output dist --github-output "$GITHUB_OUTPUT"
       - name: Configure GitHub Pages
         if: steps.freshness.outputs.refresh == 'true'
         uses: actions/configure-pages@v5
@@ -80,3 +85,38 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: ${{ needs.build.outputs.artifact_name }}
+  audit:
+    # Deploy success and public visibility are distinct results. Never roll
+    # back or republish solely because this CDN verification did not succeed.
+    if: needs.build.outputs.refresh == 'true'
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify public operational products against uploaded bytes
+        env:
+          PUBLICATION_AUDIT_CONTRACT: ${{ needs.build.outputs.audit_contract }}
+        run: python3 scripts/audit_publication.py verify
+      - name: Detect introduction of the bounded historical probe
+        if: github.event_name == 'push'
+        id: probe_change
+        run: |
+          if git cat-file -e HEAD^\{commit\} 2>/dev/null && git diff --name-only HEAD^ HEAD -- scripts/probe_cemaden_verification.py | grep -qx scripts/probe_cemaden_verification.py; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Inspect exact historical rainfall endpoints (one-off, informational)
+        if: steps.probe_change.outputs.run == 'true'
+        continue-on-error: true
+        env:
+          PUBLICATION_AUDIT_CONTRACT: ${{ needs.build.outputs.audit_contract }}
+          CEMADEN_PED_EMAIL: ${{ secrets.CEMADEN_PED_EMAIL }}
+          CEMADEN_PED_PASSWORD: ${{ secrets.CEMADEN_PED_PASSWORD }}
+          CEMADEN_PED_TOKEN: ${{ secrets.CEMADEN_PED_TOKEN }}
+        run: python3 scripts/probe_cemaden_verification.py --target 2026-11-29T12:00:00Z --target 2026-12-02T12:00:00Z
