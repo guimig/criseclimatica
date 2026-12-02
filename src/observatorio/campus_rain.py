@@ -440,9 +440,12 @@ def apply_quality(metrics, flags):
                 if v is None:missing_counts[f]+=1
                 elif v!=FLAGS[f]:negative_counts[f]+=1
             if any(v is not None and v!=FLAGS[f] for f,v in zip(requirements,values)):
+                p['instrument_quality']='rejected'
                 rejected+=1;blocked.add(t);return False
-            if any(v is None for v in values):unknown+=1
-            else:confirmed+=1
+            if any(v is None for v in values):
+                p['instrument_quality']='unknown';unknown+=1
+            else:
+                p['instrument_quality']='confirmed';confirmed+=1
             return True
         m=metrics[key]
         m["series"]=[p for p in m.get("series",[]) if usable(p)]

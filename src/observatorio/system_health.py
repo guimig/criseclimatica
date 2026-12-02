@@ -5,6 +5,8 @@ from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from .analysis import iso, moment
+from .instrument_quality import quality
+from .campus_station import METRICS, MAX_AGE_MINUTES
 from .publication_cadence import summarize_cadence, validate_cadence
 
 KIND = "araquari_system_health_not_meteorological_risk"
@@ -152,6 +154,13 @@ def collect_rows(manifest, details, feeds, comparison, campus, stamp, *, fixture
     campus_ref = latest(((r.get("latest") or {}).get("time") for r in campus.get("metrics", {}).values()), now)
     add("campus_ifc", campus, reference=campus_ref, reference_kind="station_reading",
         coverage=_coverage(window.get("validated_minutes"), 1440, "validated_rain_minutes_24h") if window else None)
+    metrics=campus.get('metrics',{})
+    rows['campus_ifc']['metric_coverage']=[
+        {'id':key,'reference_at':clock((metrics.get(key,{}).get('latest') or {}).get('time'),now),
+         'fresh':bool(not fixture and (t:=clock((metrics.get(key,{}).get('latest') or {}).get('time'),now))
+                      and now-moment(t)<=timedelta(minutes=MAX_AGE_MINUTES)),
+         'instrument_quality':quality(metrics.get(key,{}).get('latest'),key) if metrics.get(key,{}).get('latest') and not fixture else 'not_assessed'}
+        for key in METRICS]
     return [rows[key] for key in SOURCE_IDS]
 
 
@@ -183,6 +192,15 @@ def validate_product(data, stamp, *, fixture=False, classification=None):
         age = row.get("reference_age_minutes")
         if (not ref and age is not None) or (ref and age != round((now - moment(ref)).total_seconds()/60, 1)):
             raise ValueError("Invalid system health reference age")
+        metrics=row.get('metric_coverage')
+        if metrics is not None:
+            if (row['id']!='campus_ifc' or not isinstance(metrics,list) or [m.get('id') for m in metrics]!=list(METRICS)
+                    or any(m.get('instrument_quality') not in ('confirmed','unknown','not_assessed')
+                           or type(m.get('fresh')) is not bool
+                           or m.get('reference_at') is not None and not clock(m['reference_at'],now)
+                           or m['fresh']!=bool(not fixture and m.get('reference_at') and now-moment(m['reference_at'])<=timedelta(minutes=MAX_AGE_MINUTES))
+                           for m in metrics)):
+                raise ValueError('Invalid IFC metric coverage')
         c = row.get("coverage")
         if c is not None and (not isinstance(c, dict) or type(c.get("available")) is not int
                               or type(c.get("expected")) is not int
