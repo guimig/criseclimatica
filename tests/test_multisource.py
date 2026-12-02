@@ -51,6 +51,52 @@ class MultisourceTests(unittest.TestCase):
         old={**rows[1], 'end_at':iso(NOW-timedelta(hours=1))}
         self.assertEqual(statistics([rows[1],old],'rain_24h_mm',STAMP)['station_count'],1)
 
+    def test_variable_specific_time_tolerances_and_local_scope(self):
+        for field, unit, hours, delta in (
+            ('rain_1h_mm', 'mm', 1, 10), ('rain_24h_mm', 'mm', 24, 30),
+            ('temperature_c', '°C', 0, 15), ('gust_kmh', 'km/h', 0, 10)):
+            rows = [evidence('cemaden', s, field, v, iso(NOW-timedelta(minutes=d)), hours=hours, unit=unit)
+                    for s, v, d in zip(STATIONS, [10, 20, 30, 40], [0, delta, delta+1, 0])]
+            rows[-1]['scope'] = 'regional_not_araquari_station'
+            stat = statistics(rows, field, STAMP)
+            self.assertEqual(stat['station_count'], 2)
+            self.assertEqual(stat['mean'], 15)
+            self.assertEqual(stat['excluded_time_count'], 1)
+            self.assertEqual(stat['comparison']['actual_endpoint_difference_minutes'], delta)
+            self.assertEqual(stat['comparison']['maximum_endpoint_difference_minutes'], delta)
+            self.assertEqual(stat['comparison']['exclusions']['not_local_registered_observation'], 1)
+            self.assertEqual(stat['comparison']['representativeness'], 'not_established')
+
+    def test_conflicting_newest_does_not_anchor_or_hide_other_stations(self):
+        keys=list(STATIONS)
+        latest=evidence('cemaden', keys[0], 'rain_1h_mm', 8, STAMP, hours=1, unit='mm')
+        a=evidence('cemaden', keys[1], 'rain_1h_mm', 4, iso(NOW-timedelta(minutes=20)), hours=1, unit='mm')
+        b=evidence('cemaden', keys[2], 'rain_1h_mm', 6, iso(NOW-timedelta(minutes=25)), hours=1, unit='mm')
+        stat=statistics([latest,{**latest,'value':9},a,b], 'rain_1h_mm', STAMP)
+        self.assertEqual(stat['station_count'],2)
+        self.assertEqual(stat['mean'],5)
+        self.assertEqual(stat['comparison']['exclusions']['conflicting_latest_station_readings'],1)
+        self.assertEqual(stat['comparison']['reference_end_at'],a['end_at'])
+
+    def test_invalid_unit_interval_and_future_are_excluded_without_zero(self):
+        r=evidence('cemaden', '420130701A', 'rain_1h_mm', 0, STAMP, hours=1, unit='mm')
+        invalid=[{**r,'unit':'mm/h'}, {**r,'start_at':STAMP},
+                 {**r,'end_at':iso(NOW+timedelta(minutes=1))}]
+        stat=statistics(invalid,'rain_1h_mm',STAMP)
+        self.assertEqual(stat['status'],'unavailable')
+        self.assertEqual(stat['members'],[])
+        self.assertEqual(sum(stat['comparison']['exclusions'].values()),3)
+        self.assertEqual(statistics([r],'rain_1h_mm',STAMP)['mean'],0)
+
+    def test_approximate_counter_method_keeps_uncertainty_and_equal_weight(self):
+        r=evidence('ifc','ifc-araquari','rain_1h_mm',3,STAMP,hours=1,unit='mm',
+                   method='counter_difference_5min_approximation',interval_uncertainty_minutes=5,
+                   threshold_eligible=False)
+        stat=statistics([r],'rain_1h_mm',STAMP)
+        self.assertEqual(stat['comparison']['interval_uncertainty_minutes'],5)
+        self.assertFalse(stat['members'][0]['threshold_eligible'])
+        self.assertEqual(stat['comparison']['instrumental_equivalence'],'not_established')
+
     def test_failure_or_zero_signature_does_not_erase_other_variables(self):
         c=campus();c['metrics']['temperature']['latest']['value']=0;c['metrics']['humidity']['latest']['value']=0
         rows,rejected=local_observations({},c,{},STAMP)
