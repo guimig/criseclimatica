@@ -32,7 +32,22 @@ def main():
         delta=Counter(round((b["ts"]-a["ts"])/1000,1) for a,b in zip(rows,rows[1:]))
         values=Counter(str(r["value"]) for r in rows)
         print("RAW",key,"n",len(rows),"cadence",delta.most_common(4),"first",rows[:2],"last",rows[-4:],"frequent",values.most_common(4))
-    from observatorio.campus_rain import collect_rain
+    from observatorio.campus_rain import collect_rain, raw_query_diagnostics
+    # Compare identical time windows at different limits and with segmentation.
+    # This is a bounded diagnostic, not additional production collection.
+    fields=("rain_total","rain_daily","rain_suspects_total","rain_increment")
+    last=max((r["ts"] for r in raw.get("rain_total",[]) if type(r.get("ts")) is int and r["ts"]<=end),default=end)
+    historical_end=min(end,((last+300000-1)//300000)*300000)
+    historical_start=historical_end-3600000
+    for a,b,limit in [(historical_start,historical_end,300),
+                      (historical_start,historical_end,1000),
+                      (historical_start,historical_start+1800000,1000),
+                      (historical_start+1800000,historical_end,1000)]:
+        try:
+            response=request_json(TELEMETRY+"?"+urlencode({"keys":",".join(fields),"startTs":a,"endTs":b,"agg":"NONE","limit":limit,"orderBy":"DESC"}),token=token)
+            print("BOUNDED_QUERY",raw_query_diagnostics(response,a,b,now,limit))
+        except (SourceError,OSError,ValueError,TypeError,AttributeError):
+            print("BOUNDED_QUERY",raw_query_diagnostics({},a,b,now,limit,failed=True))
     live=collect_rain(request_json,token,TELEMETRY,now,budget_seconds=25)
     print("LIVE_RECONSTRUCTION",live["status"],live["diagnostics"],"windows",live["windows"])
     for agg,fields in [("MAX",["rain_total","rain_daily","rain_suspects_total"]),("MIN",["rain_total","rain_suspects_total"]),("COUNT",["rain_increment","rain_total","rain_suspects_total"]),("SUM",["rain_increment"])]:

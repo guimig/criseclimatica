@@ -113,6 +113,52 @@ class RainTests(unittest.TestCase):
         self.assertFalse(p["windows"][0]["complete"])
         self.assertGreater(p["diagnostics"]["rejected"]["raw_gap"],0)
 
+    def test_missing_suspect_samples_are_recoverable_but_changes_are_hard(self):
+        start=END-3600000
+        raw={k:[{"ts":t,"value":"10" if k=="rain_total" else "0"} for t in range(start,END+1,5000)]
+             for k in ("rain_total","rain_daily","rain_suspects_total")}
+        # Missing one flag must invalidate the current interval, not permanently veto it.
+        missing=END-STEP//2
+        raw["rain_suspects_total"]=[r for r in raw["rain_suspects_total"] if r["ts"]!=missing]
+        partial=raw_rain(raw,start,END,NOW)
+        self.assertGreater(partial["diagnostics"]["rejected"]["suspect_counter_missing"],0)
+        records,blocked={},{}
+        reconcile(records,blocked,partial,END)
+        self.assertNotIn(END,records)
+        self.assertNotIn(END,blocked)
+        raw["rain_suspects_total"].append({"ts":missing,"value":"0"})
+        complete=raw_rain(raw,start,END,NOW)
+        reconcile(records,blocked,complete,END)
+        self.assertIn(END,records)
+        next(r for r in raw["rain_suspects_total"] if r["ts"]==missing)["value"]="1"
+        reconcile(records,blocked,raw_rain(raw,start,END,NOW),END)
+        self.assertNotIn(END,records)
+        self.assertEqual(blocked[END],"suspect_counter_changed")
+        reconcile(records,blocked,complete,END)
+        self.assertNotIn(END,records)
+
+    def test_raw_query_clocks_limit_missing_and_transport_failure(self):
+        from observatorio.campus_rain import raw_query_diagnostics
+        start=END-3600000
+        raw={"rain_total":[{"ts":start,"value":"10"},{"ts":END-STEP,"value":"10"}]}
+        d=raw_query_diagnostics(raw,start,END,NOW,2)
+        self.assertEqual(d["outcome"],"missing_suspect_samples")
+        self.assertTrue(d["fields"]["rain_total"]["limit_reached"])
+        self.assertEqual(d["fields"]["rain_total"]["trailing_gap_seconds"],300)
+        self.assertEqual(d["fields"]["rain_total"]["largest_internal_gap_seconds"],3300)
+        self.assertNotIn("value",d["fields"]["rain_total"])
+        self.assertEqual(raw_query_diagnostics({},start,END,NOW,2)["outcome"],"no_total_samples")
+        self.assertEqual(raw_query_diagnostics({},start,END,NOW,2,failed=True)["outcome"],"query_failed")
+
+    def test_quality_diagnoses_absent_and_negative_flags_separately(self):
+        time=iso(NOW-timedelta(minutes=5))
+        metrics={"temperature":{"series":[{"time":time,"value":20}],"latest":None}}
+        q=apply_quality(metrics,{"bme_stale":{END-STEP:True},"bme_cal_ok":{},"bme_consec_fails":{}})
+        self.assertEqual(q["negative_flags"]["temperature"]["bme_stale"],1)
+        self.assertEqual(q["missing_flags"]["temperature"]["bme_cal_ok"],1)
+        self.assertEqual(q["flags"]["bme_stale"]["negative_bins"],1)
+        self.assertFalse(metrics["temperature"]["series"])
+
     def test_raw_suspect_and_reset_never_become_valid(self):
         end=END;start=end-3600000
         raw={k:[] for k in ("rain_total","rain_daily","rain_suspects_total")}
@@ -223,7 +269,8 @@ class RainTests(unittest.TestCase):
                     for k in ("rain_total","rain_daily","rain_suspects_total")}
         result=collect_rain(source,"public","/telemetry",NOW,prev,budget_seconds=45)
         self.assertEqual(result["diagnostics"]["raw_gap_repairs_attempted"],1)
-        self.assertEqual(result["diagnostics"]["raw_missing_repairs_attempted"],1)
+        self.assertEqual(result["diagnostics"]["raw_missing_repairs_attempted"],0)
+        self.assertEqual(result["diagnostics"]["raw_repair_targets_recovered"],2)
         recovered={r["time"]:r["quality"] for r in result["intervals"]}
         self.assertEqual(recovered[ts(gap)],RAW_QUALITY)
         self.assertEqual(recovered[ts(missing)],RAW_QUALITY)
