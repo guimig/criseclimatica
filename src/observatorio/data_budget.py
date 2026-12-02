@@ -4,7 +4,9 @@ from .notification_context import FILE_NAME as NOTIFICATION_FILE, MAX_BYTES as N
 
 # The per-file ceilings mirror build_site.fetch_previous_json. Never publish
 # state that the next cycle cannot retrieve under its existing safety limit.
+DASHBOARD_MAX_BYTES = 5_000_000
 RECOVERY_LIMITS = {
+    'dashboard.json':DASHBOARD_MAX_BYTES,
     'history.json':3_000_000, 'latest.json':800_000, 'notice_history.json':2_000_000,
     'observation_history.json':3_000_000, 'assessment_history.json':3_000_000,
     'multisource_history.json':16_000_000, 'model_forecast_history.json':5_000_000,
