@@ -64,10 +64,10 @@
     const panel=document.getElementById(panelId),host=document.getElementById(hostId);if(!panel||!host)return;
     let loading=false,version=null;
     async function load(){
-      if(loading||!panel.open||document.hidden)return;loading=true;
+      if(loading||!panel.open||document.hidden||panel.closest('[hidden]'))return;loading=true;
       try{
         const manifest=await json('./data/latest.json');
-        if(!manifest||manifest.fixture_mode||manifest.schema_version!==1||!validClock(manifest.generated_at)||manifest.publication_at!==manifest.generated_at)throw Error('manifest');
+        if(!manifest||manifest.fixture_mode||manifest.schema_version!==1||!validClock(manifest.generated_at)||Date.parse(manifest.generated_at)>Date.now()+600000||manifest.publication_at!==manifest.generated_at)throw Error('manifest');
         if(manifest[flag]!==true){version=null;host.replaceChildren(el('p','Produto ainda não publicado nesta versão.'));return;}
         if(version&&Date.parse(manifest.generated_at)<Date.parse(version))throw Error('publicação anterior');
         // Re-render same-version data when opened again so the age label updates.

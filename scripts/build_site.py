@@ -54,6 +54,7 @@ from observatorio.open_meteo import OpenMeteoClient, normalize  # noqa: E402
 from observatorio.pipeline import collect  # noqa: E402
 from observatorio.storage import write_json_atomic  # noqa: E402
 from observatorio.system_health import summarize as summarize_system_health, MAX_BYTES as HEALTH_MAX_BYTES
+from observatorio.forecast_verification import summarize as verify_forecasts, MAX_BYTES as VERIFICATION_MAX_BYTES
 from validate_site import validate as validate_staged_site  # noqa: E402
 
 
@@ -222,9 +223,18 @@ def build(
     previous_epagri_bulletins = None
     previous_health = None
     previous_health_unavailable = False
+    previous_verification = None
+    previous_verification_unavailable = False
     if previous_url and fixture is None:
         previous_history = fetch_previous_json(previous_url, "data/history.json")
         previous_overview = fetch_previous_json(previous_url, "data/latest.json", max_bytes=800_000)
+        if previous_overview and previous_overview.get("forecast_verification_published") is True:
+            try:
+                previous_verification = fetch_previous_json(previous_url, "data/forecast_verification.json", max_bytes=VERIFICATION_MAX_BYTES)
+                previous_verification_unavailable = previous_verification is None
+            except (RuntimeError, ValueError):
+                previous_verification_unavailable = True
+                print("Forecast verification history unavailable; continuity interrupted", file=sys.stderr)
         if previous_overview and previous_overview.get("system_health_published") is True:
             try:
                 previous_health = fetch_previous_json(previous_url, "data/system_health.json", max_bytes=HEALTH_MAX_BYTES)
@@ -443,6 +453,10 @@ def build(
         next(r for r in analysis['locations'] if r['location_id'] == 'araquari'), campus,
         cemaden_sensors, comparison, inmet_forecast, epagri_bulletins, stamp, previous_multisource, forecast_archive=previous_model_archive,
         supplemental={'inmet_rain':rain,'point':primary,'defesa':defesa_sc})
+    verification = verify_forecasts(comparison, multisource_history, stamp, previous=previous_verification,
+        previous_unavailable=previous_verification_unavailable, fixture=fixture is not None)
+    manifest['forecast_verification_published'] = True
+    print(f"Forecast verification: {verification['recovery_status']}; captures={len(verification['captures'])} metrics={len(verification['metrics'])}")
     synthesis['unit_inference'] = cemaden_sensors.get('unit_inference', [])
     campus['history'] = synthesis['campus_history']
     campus['context'] = synthesis['campus_context']
@@ -508,6 +522,7 @@ def build(
         publish_json(data / "multisource_history.json", multisource_history)
         publish_json(data / "inmet_forecast.json", inmet_forecast)
         publish_json(data / "forecast_comparison.json", comparison)
+        publish_json(data / "forecast_verification.json", verification)
         publish_json(data / "model_forecast_history.json", model_archive)
         publish_json(data / "assessment_history.json", assessment_history)
         publish_json(data / "dashboard.json", dashboard)

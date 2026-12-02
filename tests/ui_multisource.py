@@ -34,6 +34,14 @@ def main():
     dash.update(synthesis=synth,forecast=synth['selected_forecast'],forecast_series=detail['hourly'],forecast_comparison=comp,publication_at=stamp)
     dash['risk_classification']=classify(dash,detail,stamp);synth['risk_classification']=dash['risk_classification']
     ds=datasets();ds['data/dashboard.json']=dash;ds['data/latest.json']['generated_at']=stamp
+    # These are synthetic browser-only products; never reach real sources.
+    manifest=home['latest.json']
+    manifest.update(schema_version=1,publication_at=stamp,system_health_published=True,forecast_verification_published=True)
+    home['observation_history.json']['publication_at']=stamp
+    identity={'schema_version':1,'generated_at':stamp,'publication_at':stamp,'fixture_mode':False}
+    ids=('open_meteo','ecmwf','gfs','inmet_notices','inmet_forecast','inmet_rain','inmet_archive','inmet_catalog','cemaden_rain','cemaden_sensors','campus_ifc','metar','cptec','epagri_geo','epagri_notices','epagri_bulletins','defesa_sc','nasa_power')
+    health={**identity,'kind':'araquari_system_health_not_meteorological_risk','sources':[{'id':key,'status':'stale' if key=='campus_ifc' else 'available','reference_at':stamp,'reference_kind':'station_reading','last_successful_check_at':stamp} for key in ids]}
+    verification={**identity,'kind':'araquari_sampled_forecast_observation_verification','location_id':'araquari','captures':[{}],'metrics':[{'model':'best_match','station':'420130701A','variable':'precipitation_mm','horizon_hours':24,'sampled':1,'matched':0,'pending':1,'missing_observation':0,'mae':None,'bias':None,'rmse':None}]}
     original=deepcopy(dash)
     calm_comp=deepcopy(comp)
     for record in calm_comp['records']:
@@ -74,6 +82,18 @@ def main():
             for name,payload in home.items():context.route('**/data/'+name,lambda route,request,payload=payload:route.fulfill(json=payload))
             for name,payload in ds.items():
                 if name.removeprefix('data/') not in home:context.route('**/'+name,lambda route,request,payload=payload:route.fulfill(json=payload))
+            # Keep the original fixture routing for other tabs; publication identity
+            # is required for the new products. Give existing details fixtures
+            # the same publication identity as the main dashboard.
+            for name,payload in ds.items():
+                if name.removeprefix('data/') not in home and isinstance(payload,dict):
+                    payload['publication_at']=stamp
+            requests=[]
+            for name,payload in [('system_health.json',health),('forecast_verification.json',verification)]:
+                def serve(route,request,payload=payload,name=name):
+                    requests.append(name)
+                    route.fulfill(json=payload)
+                context.route('**/data/'+name,serve)
             page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
             page.goto(url);page.locator('#forecast-brief').wait_for()
             assert 'chuva' in page.locator('#forecast-brief').inner_text().lower()
@@ -102,6 +122,23 @@ def main():
             page.goto(url+'dados.html');page.locator('#weather-synthesis-detail .synthesis-daily').wait_for()
             assert not page.locator('#operational-health-panel').evaluate('el=>el.open')
             assert not page.locator('#verification-panel').evaluate('el=>el.open')
+            assert not requests, requests
+            page.locator('#tab-sources').click()
+            page.locator('#operational-health-panel > summary').click()
+            page.locator('#operational-health-data tbody tr').first.wait_for()
+            assert page.locator('#operational-health-data tbody tr').count()==18
+            assert 'IFC Araquari' in page.locator('#operational-health-data').inner_text()
+            assert 'forecast_verification.json' not in requests
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            page.locator('#operational-health-panel > summary').click()
+            page.locator('#tab-forecast').click()
+            page.locator('#verification-panel > summary').click()
+            page.locator('#verification-data tbody tr').first.wait_for()
+            assert '0/1 pares' in page.locator('#verification-data').inner_text()
+            assert '1 pendentes' in page.locator('#verification-data').inner_text()
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            page.locator('#verification-panel > summary').click()
+            page.locator('#tab-overview').click()
             assert 'INMET' in page.locator('#weather-synthesis-detail').inner_text()
             assert 'Classificação de risco' in page.locator('#weather-synthesis-detail').inner_text()
             risk=page.locator('#risk-classification-detail')
