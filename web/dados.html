@@ -12,9 +12,10 @@
 <link rel="stylesheet" href="./explore.css?v=period-20261107">
 <script src="./explore.js?v=period-20261107" defer></script>
 <link rel="stylesheet" href="./forecasts.css?v=inmet-forecast-20261110"><script defer src="./forecasts.js?v=hybrid-rain-20261126"></script>
-<link rel="stylesheet" href="./essential.css?v=tooltip-20261127">
+<link rel="stylesheet" href="./essential.css?v=coverage-20261202">
 <link rel="stylesheet" href="./campus-station.css?v=campus-20261109"><script defer src="./campus-station.js?v=hybrid-rain-20261126"></script>
-<link rel="stylesheet" href="./weather-synthesis.css?v=risk-disclosure-20261126"><script defer src="./weather-synthesis.js?v=risk-v5-20261202"></script>
+<link rel="stylesheet" href="./weather-synthesis.css?v=risk-disclosure-20261126"><script defer src="./weather-synthesis.js?v=coverage-20261202"></script>
+  <script defer src="./operational-data.js?v=20261202"></script>
 </head>
 <body class="explore-page essential-page">
   <a class="skip-link" href="#main">Ir para o conteúdo</a>
@@ -219,6 +220,9 @@
 </div>
 <div class="daily-grid" id="daily-grid"><span class="loading-label">Carregando previsão...</span></div></section>
 
+    <details class="source-disclosure" id="verification-panel"><summary><span>Verificação amostral das previsões de Araquari</span><small>Chuva e temperatura · pares comparáveis</small></summary>
+      <section class="panel operational-panel"><p class="analysis-explainer">Amostras de previsões anteriores às observações, por estação e antecedência de captura. Não constituem ranking ou probabilidade.</p><div id="verification-data" aria-live="polite"><p class="loading-label">Abra para consultar.</p></div></section>
+    </details>
     <details class="source-disclosure"><summary><span>CPTEC — previsão independente</span><small>Abrir dados e referências</small></summary><section class="panel cptec-panel disclosed-panel" aria-labelledby="cptec-title">
       <div class="panel-top">
 <div>
@@ -404,6 +408,9 @@
 </div>
       <p class="analysis-explainer">Fonte indisponível, sem credencial ou sem dado recente não significa ausência de chuva ou de risco. Cada serviço é processado de modo independente.</p>
       <div class="source-health-grid" id="source-health" aria-live="polite"><span class="loading-label">Verificando fontes...</span></div>
+      <details class="source-disclosure" id="operational-health-panel"><summary><span>Diagnóstico operacional detalhado</span><small>Referências originais e continuidade</small></summary>
+        <section class="operational-panel"><p class="analysis-explainer">Situação dos produtos na publicação indicada. Não mede risco meteorológico. Sequência de falhas é contada por publicação, não por requisição.</p><div id="operational-health-data" aria-live="polite"><p class="loading-label">Abra para consultar.</p></div></section>
+      </details>
     </section>
 
     <article class="panel source-panel"><span class="section-kicker">TRANSPARÊNCIA</span><h3>Sobre estes dados</h3>

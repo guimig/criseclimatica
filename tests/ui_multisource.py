@@ -87,6 +87,8 @@ def main():
             assert page.locator('#level-title').inner_text()=='Atenção'
             assert page.locator('#weather-synthesis-home,#campus-station,#forecast-comparison,#memory').count()==0
             assert len(page.locator('#level-reason').inner_text())<180
+            assert page.locator('#level-coverage').is_visible()
+            assert 'Cobertura informacional' in page.locator('#level-coverage').inner_text()
             page.locator('#level-explain').click();assert page.locator('#detail-dialog').is_visible()
             assert 'Critério utilizado' in page.locator('#dialog-content').inner_text()
             assert 'Evidências atuais' in page.locator('#dialog-content').inner_text()
@@ -98,6 +100,8 @@ def main():
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 page.screenshot(path=str(OUTPUT/f'multisource-home-{theme}-{width}.png'),full_page=True)
             page.goto(url+'dados.html');page.locator('#weather-synthesis-detail .synthesis-daily').wait_for()
+            assert not page.locator('#operational-health-panel').evaluate('el=>el.open')
+            assert not page.locator('#verification-panel').evaluate('el=>el.open')
             assert 'INMET' in page.locator('#weather-synthesis-detail').inner_text()
             assert 'Classificação de risco' in page.locator('#weather-synthesis-detail').inner_text()
             risk=page.locator('#risk-classification-detail')

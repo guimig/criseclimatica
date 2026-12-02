@@ -39,6 +39,7 @@ jobs:
           node --check web/publication-refresh.js
           node --check web/campus-station.js
           node --check web/weather-synthesis.js
+          node --check web/operational-data.js
       - name: Test browser reliability without network
         run: |
           node tests/web_reliability.cjs
