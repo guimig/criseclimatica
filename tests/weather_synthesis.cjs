@@ -54,3 +54,16 @@ const evaluation={location_id:'araquari',captures:[{}],metrics:[{model:'best_mat
 assert.equal(verificationRows(evaluation)[0].mae,'—');
 assert.equal(verificationRows({...evaluation,metrics:[{...evaluation.metrics[0],mae:0}]}),null);
 console.log('Operational disclosure contracts and time-sensitive coverage passed.');
+
+const policy={version:1,maximum_age_minutes:120,future_tolerance_minutes:5,expired_snapshot:'no_automatic_reclassification',retained_notices:'separate_unconfirmed_official_context'};
+const orange={...yellow,level:'laranja',basis:'compatible_observation_and_forecast',reason:'Medição e previsão.',valid_until:new Date(now+60000).toISOString()};
+const lower={...yellow,basis:'numeric_attention',valid_until:new Date(now+3600000).toISOString()};
+const snapshot={...product,method_version:'araquari-risk-v5',publication_policy:policy,level:orange.level,basis:orange.basis,reason:orange.reason,valid_until:orange.valid_until,candidates:[orange,lower]};
+assert.equal(riskLevel(snapshot,now).active,'laranja');
+assert.equal(riskLevel(snapshot,now+60000).active,null);
+assert.equal(riskLevel(snapshot,now+60000).title,'Atualização necessária');
+assert.equal(riskLevel({...snapshot,generated_at:new Date(now-7200001).toISOString()},now).active,null);
+assert.equal(riskLevel({...snapshot,generated_at:new Date(now+300001).toISOString()},now).active,null);
+assert.equal(riskLevel({...snapshot,publication_policy:{...policy,maximum_age_minutes:180}},now).active,null);
+assert.equal(window.WeatherSynthesis.sourceLimitations({source_limitations:[{id:'campus_ifc',status:'partial'},{id:'defesa_sc',status:'unavailable'},{id:'unknown',status:'available'}]}).join('; '),'IFC parcial; Defesa Civil SC indisponível');
+console.log('Published risk expiry is not a new lower classification; source limitations are independent.');

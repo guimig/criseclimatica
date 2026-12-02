@@ -1,0 +1,7 @@
+# A03 — contrato de apresentação da classificação publicada
+
+Primeira entrega: mesma janela de 120 min e tolerância futura de 5 min do Telegram, além da validade individual do nível publicado. O navegador não reclassifica automaticamente para um nível inferior após vencer o candidato publicado; aguarda nova avaliação do produtor. Avisos oficiais ainda válidos continuam disponíveis nos blocos de avisos e nas evidências, explicitando ausência de reconfirmação. Nenhuma alteração em regras de classificação v5, faixas, periodicidade ou episódios; o contrato de apresentação é versionado à parte. Produtos históricos sem a política permanecem legíveis durante transição. Validação exige que a classificação corresponda integralmente ao resultado da avaliação, não apenas a cor.
+
+Separação de três eixos: nível consultivo, cobertura de requisitos de Normalidade e limitações das fontes. Estado parcial por variável IFC explicitado quando uma leitura recente não representa todas as oito. Limitações não são um novo índice de risco nem veto automático à Normalidade.
+
+Testes: expiração de laranja com amarelo ainda vigente, relógio passado/futuro e política inválida; interface antiga compatível. Próximos: CI e UX, reconciliar com A02 e produtor #87/#88; conferir produto compacto preservando política; homologar consumidor após #11. Rever também diferenças de validade global (dashboard 3h para dados contextuais, checagem backup 25min, risco 2h). Rollback: revert do PR, preservando episódios e dados. Não afirmar validação integral de consultas negativas ainda.
