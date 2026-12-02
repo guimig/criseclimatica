@@ -17,8 +17,10 @@ from .analysis import iso, moment
 from .data_budget import RECOVERY_LIMITS
 from .forecast_verification import STATIONS, FIELDS, RETENTION_DAYS, MIN_PAIRS, _eligible_observations
 
+from .notification_context import FILE_NAME as NOTIFICATION_FILE, FLAG as NOTIFICATION_FLAG
+
 BASE = 'https://guimig.github.io/criseclimatica/data/'
-FILES = ('latest.json', 'system_health.json', 'forecast_verification.json')
+FILES = ('latest.json', 'system_health.json', 'forecast_verification.json', NOTIFICATION_FILE)
 ATTEMPTS = 4
 
 
@@ -42,7 +44,7 @@ def prepare_contract(data_dir: Path):
                and p.get('generated_at') == stamp and p.get('publication_at') == stamp
                for p in payloads.values()):
         raise ValueError('Cannot audit mixed or synthetic publication')
-    if not latest.get('system_health_published') or not latest.get('forecast_verification_published'):
+    if not all(latest.get(flag) is True for flag in ('system_health_published','forecast_verification_published',NOTIFICATION_FLAG)):
         raise ValueError('Missing required operational product flags')
     return {'publication_at':stamp,
             'sha256':{name:hashlib.sha256(content).hexdigest() for name,content in raw.items()}}
@@ -79,7 +81,7 @@ def fetch_public(name):
 def verify_delivery(contract, *, fetch=fetch_public, sleep=time.sleep):
     validate_contract(contract)
     unresolved = list(FILES)
-    # Verify the same attempt for all three products; never assemble a
+    # Verify the same attempt for all selected products; never assemble a
     # success from separate cache generations or change the expected digest.
     for attempt in range(1, ATTEMPTS+1):
         unresolved=[]
