@@ -49,6 +49,8 @@ class HistoricalProbeTests(unittest.TestCase):
         a=parse_csv(('codestacao;datahora;valor\n'+CODE+';2026-12-02 12:00;0,6\n').encode())
         self.assertEqual(a['status'],'csv_response')
         self.assertEqual(a['rows'][0]['valor'],.6)
+        tab=parse_csv(('codestacao\tdatahora\tvalor\n'+CODE+'\t2026-12-02 12:00\t0.6\n').encode())
+        self.assertEqual(tab['rows'][0]['valor'],.6)
         self.assertIsNone(a['rows'][0]['qualificacao'])
         self.assertEqual(a['scope_from_request'],['uf','id_sensor','codibge'])
         self.assertEqual(parse_csv(b'unknown;rain\nfoo;0\n')['status'],'unrecognized_csv_schema')

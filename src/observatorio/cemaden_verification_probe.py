@@ -82,7 +82,7 @@ def parse_csv(data):
             text=data.decode('latin-1')
         if not text.strip():
             raise ProbeError('empty_csv')
-        dialect=csv.Sniffer().sniff(text.splitlines()[0],delimiters=';,\\t')
+        dialect=csv.Sniffer().sniff(text.splitlines()[0],delimiters=';,\t')
         reader=csv.DictReader(io.StringIO(text,newline=''),dialect=dialect)
         fields={}
         aliases={'codestacao':'codestacao','codigoestacao':'codestacao','codigo':'codestacao',
