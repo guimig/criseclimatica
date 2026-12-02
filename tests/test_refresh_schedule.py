@@ -67,7 +67,7 @@ class RefreshScheduleTests(unittest.TestCase):
             with patch('sys.argv',['check_refresh','--github-output',str(path)]),patch('check_refresh.urlopen',return_value=response):
                 main()
             response.__enter__.return_value.read.assert_called_once_with(DASHBOARD_MAX_BYTES+1)
-            self.assertEqual(path.read_text(),'refresh=true\\n')
+            self.assertEqual(path.read_text(),'refresh=true\n')
 
     def test_probe_url_has_a_new_clock_key(self):
         with tempfile.TemporaryDirectory() as directory:
