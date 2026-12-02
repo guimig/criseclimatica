@@ -10,6 +10,9 @@ from .analysis import fresh, hourly_bins, iso, moment
 from .protocol import qualitative_match, LEVELS
 
 VERSION = 'araquari-risk-v5'
+PUBLICATION_POLICY = {'version':1,'maximum_age_minutes':120,'future_tolerance_minutes':5,
+                      'expired_snapshot':'no_automatic_reclassification',
+                      'retained_notices':'separate_unconfirmed_official_context'}
 PENDING_NOTICE_HOURS = 3
 ORDER = {level['id']: i for i, level in enumerate(LEVELS)}
 NAMES = {level['id']: level['name'] for level in LEVELS}
@@ -228,6 +231,7 @@ def classify(dashboard, detail, stamp):
             [r['valid_until'] for r in requirements], requirements)
     product = {'schema_version': 1, 'method_version': VERSION, 'generated_at': stamp,
                'kind': 'consultative_risk_level_not_official_decision', 'official_level': None,
+               'publication_policy': dict(PUBLICATION_POLICY),
                'candidates': sorted(candidates, key=lambda c: ORDER[c['level']], reverse=True),
                'quantitative_context': synthesis.get('daily_quantitative', []),
                'requirements': requirements, 'warning_sources': warning_sources, 'qualitative_forecast': qualitative,
@@ -253,7 +257,10 @@ def validate_product(data):
             raise ValueError('Risk classification must have eligible supporting evidence')
     if data.get('information_sufficiency') != information_sufficiency(data['requirements'], data['generated_at']):
         raise ValueError('Risk information sufficiency differs from requirements')
-    if evaluate(data, data['generated_at'])['level'] != data['level']:
+    if data.get('publication_policy') != PUBLICATION_POLICY:
+        raise ValueError('Invalid risk publication policy')
+    expected=evaluate(data,data['generated_at'])
+    if any(data.get(key)!=value for key,value in expected.items()):
         raise ValueError('Classification differs from its evidence')
 
 

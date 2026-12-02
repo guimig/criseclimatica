@@ -344,6 +344,37 @@ def main():
         assert page.locator('#level-card').get_attribute('data-risk') == 'neutral'
         assert not page.locator('#bordering-alerts').is_visible()
         assert page.locator('#bordering-alerts').get_attribute('open') is None
+        # Explicit policy: the published candidate is not replaced by a lower
+        # still-current candidate when its individual validity expires.
+        current_dashboard = data['dashboard.json']
+        risk_policy = {
+            'version': 1, 'maximum_age_minutes': 120, 'future_tolerance_minutes': 5,
+            'expired_snapshot': 'no_automatic_reclassification',
+            'retained_notices': 'separate_unconfirmed_official_context',
+        }
+        orange = {'level': 'laranja', 'basis': 'compatible_observation_and_forecast',
+                  'reason': 'Medição e previsão concordantes.', 'valid_until': until,
+                  'evidence': [{'source': 'fixture'}]}
+        yellow = {'level': 'amarelo', 'basis': 'numeric_attention',
+                  'reason': 'Referência individual vigente.', 'valid_until': until,
+                  'evidence': [{'source': 'fixture'}]}
+        current_dashboard['risk_classification'] = {
+            'schema_version': 1, 'method_version': 'araquari-risk-v5',
+            'kind': 'consultative_risk_level_not_official_decision',
+            'official_level': None, 'generated_at': current_dashboard['generated_at'],
+            'publication_policy': risk_policy, **orange, 'candidates': [orange, yellow],
+        }
+        page.reload()
+        page.get_by_role('heading', name='Alerta', exact=True).wait_for()
+        assert page.locator('#level-card').get_attribute('data-risk') == 'laranja'
+        expired = (datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat()
+        orange['valid_until'] = expired
+        current_dashboard['risk_classification']['valid_until'] = expired
+        page.reload()
+        page.get_by_role('heading', name='Atualização necessária', exact=True).wait_for()
+        assert page.locator('#level-card').get_attribute('data-risk') == 'neutral'
+        assert page.locator('#level-kind').inner_text() == 'Classificação publicada vencida'
+        assert not page.locator('[data-risk-level][aria-current]').count()
         assert not errors, errors
         context.close()
         browser.close()

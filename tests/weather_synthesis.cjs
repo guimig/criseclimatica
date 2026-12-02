@@ -75,6 +75,38 @@ assert.equal(currentStats({statistics:{gust_kmh:{members:[{...temperature,variab
 console.log('IFC thermohygrometric quality remains distinct in legacy and current products; no effect on wind or Cemaden.');
 
 
+const policy={version:1,maximum_age_minutes:120,future_tolerance_minutes:5,expired_snapshot:'no_automatic_reclassification',retained_notices:'separate_unconfirmed_official_context'};
+const orange={...yellow,level:'laranja',basis:'compatible_observation_and_forecast',reason:'Medição e previsão.',valid_until:new Date(now+60000).toISOString()};
+const lower={...yellow,basis:'numeric_attention',valid_until:new Date(now+3600000).toISOString()};
+const snapshot={...product,method_version:'araquari-risk-v5',publication_policy:policy,level:orange.level,basis:orange.basis,reason:orange.reason,valid_until:orange.valid_until,candidates:[orange,lower]};
+assert.equal(riskLevel(snapshot,now).active,'laranja');
+assert.equal(riskLevel(snapshot,now+60000).active,null);
+assert.equal(riskLevel(snapshot,now+60000).title,'Atualização necessária');
+assert.equal(riskLevel({...snapshot,generated_at:new Date(now-7200001).toISOString()},now).active,null);
+assert.equal(riskLevel({...snapshot,generated_at:new Date(now+300001).toISOString()},now).active,null);
+assert.equal(riskLevel({...snapshot,publication_policy:{...policy,maximum_age_minutes:180}},now).active,null);
+assert.equal(window.WeatherSynthesis.sourceLimitations({source_limitations:[{id:'campus_ifc',status:'partial'},{id:'defesa_sc',status:'unavailable'},{id:'unknown',status:'available'}]}).join('; '),'IFC parcial; Defesa Civil SC indisponível');
+console.log('Published risk expiry is not a new lower classification; source limitations are independent.');
+
+assert.equal(riskLevel({...snapshot,publication_policy:null},now).active,null);
+assert.equal(riskLevel({...snapshot,level:null,valid_until:until},now).title,'Atualização necessária');
+assert.equal(coverageSummary({...coverageProduct,publication_policy:policy},now,false).status,'limited');
+assert.equal(coverageSummary({...coverageProduct,publication_policy:policy},now+7200001,true).status,'stale');
+const sameReason={...orange,valid_until:until};
+assert.equal(riskDetailModel({...snapshot,candidates:[sameReason,orange]},now).validUntil,orange.valid_until);
+// Home and details use the same snapshot even if the contextual forecast has expired.
+global.WeatherSynthesis=window.WeatherSynthesis;
+// Load the CommonJS functions without booting the browser dashboard in a stub DOM.
+delete global.document;
+const {riskPresentation}=require('../web/dashboard.js');
+const context={generated_at:stamp,valid_until:new Date(now-1).toISOString(),risk_classification:snapshot};
+assert.equal(riskPresentation(context,now).active,'laranja');
+assert.equal(riskPresentation(context,now+60000).active,null);
+assert.equal(riskPresentation({...context,generated_at:new Date(now-1000).toISOString()},now).active,null);
+delete global.WeatherSynthesis;
+assert.equal(riskPresentation(context,now).active,null);
+console.log('Home and details share classification validity; failed/mixed modules cannot fall back to a different level.');
+
 const {cadenceSummary}=window.OperationalData;
 const slot=1800000,base=Math.floor(now/slot);
 const cadence={kind:'nominal_generation_slots_not_continuous_availability',version:1,slot_minutes:30,retention_slots:1440,
