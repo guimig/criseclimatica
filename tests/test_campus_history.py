@@ -4,9 +4,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"src"))
-from observatorio.analysis import iso
+from observatorio.analysis import iso, moment
 from observatorio.campus_history import (merge, contextual, recent_bins, rolling_hour,
-                                         recent_wind_peaks, validate_history, circular)
+                                         recent_wind_peaks, validate_history, circular, bucket)
 from observatorio.multisource import build
 from observatorio.risk_classification import classify
 
@@ -103,6 +103,18 @@ class CampusHistoryTest(unittest.TestCase):
         later=NOW+timedelta(hours=25)
         coarse=merge(first,{"status":"unavailable"},iso(later))
         self.assertEqual(coarse["series"]["temperature"][0]["instrument_quality"],"unknown")
+
+    def test_late_flag_veto_cannot_resurrect_fine_or_coarse_history(self):
+        points=[{**row(NOW-timedelta(minutes=5*i),20+i),"instrument_quality":"confirmed"} for i in reversed(range(6))]
+        first=merge(None,feed(metrics={"temperature":points}),STAMP)
+        blocked=points[0]["time"]
+        rejected=merge(first,{"status":"unavailable"},STAMP,quality_blocked={"temperature":[blocked]})
+        self.assertFalse(any(p["time"]==blocked for p in rejected["series"]["temperature"]))
+        later=NOW+timedelta(hours=25)
+        coarse=merge(first,{"status":"unavailable"},iso(later))
+        self.assertTrue(any(p["interval_minutes"]==30 for p in coarse["series"]["temperature"]))
+        after=merge(coarse,{"status":"unavailable"},iso(later),quality_blocked={"temperature":[blocked]})
+        self.assertFalse(any(bucket(moment(p['time']),30)==bucket(moment(blocked),30) for p in after['series']['temperature']))
 
     def test_recent_gust_peak_supports_attention_not_orange(self):
         past=NOW-timedelta(minutes=25)

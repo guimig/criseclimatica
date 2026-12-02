@@ -115,6 +115,7 @@
     if(key==='wind_direction_deg')el('campus-chart-note').textContent='Direções em graus; não se ligam pontos nem se faz média aritmética.';
     if(key==='rain_1h'||key==='rain_24h')el('campus-chart-note').textContent='Acumulado móvel aproximado; leituras brutas conferidas ou estimativa por agregados identificada na consulta. O contador diário só permite intervalos contínuos no mesmo dia. Lacunas não são zero.';
     if(Array.isArray(archived))el('campus-chart-note').textContent+=' Últimas 24 h: 5 min; anteriores: resumos de 30 min (máximos de rajada e intensidade; acumulados no último horário válido).';
+    if(['temperature','humidity','pressure'].includes(key))el('campus-chart-note').textContent+=' Consulte as flags de cada ponto: qualidade não confirmada é informação contextual, não validação instrumental.';
     if(points.length)el('campus-chart-note').textContent += ' '+points.length+' intervalos com dados na janela consultada.';
     if (!points.length) {target.append(create('p', 'Sem série válida nesta publicação.', 'campus-empty')); readout.textContent = 'Nenhum valor selecionado.'; return;}
     const width = Math.max(280, Math.round(target.clientWidth || 700)), height = 220, left = 48, right = width-12, top = 16, bottom = 188;

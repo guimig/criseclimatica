@@ -128,7 +128,7 @@ def aggregate(key, rows, start):
     return result
 
 
-def merge(previous, campus, stamp, excluded=None):
+def merge(previous, campus, stamp, excluded=None, *, quality_blocked=None):
     now = moment(stamp)
     previous = previous or {"version": 1, "series": {}}
     # Previous product was already validated at its own publication; reject
@@ -139,6 +139,13 @@ def merge(previous, campus, stamp, excluded=None):
         validate_history(previous, previous["generated_at"])
     excluded = excluded or set()
     recent = recent_bins(campus, now, excluded)
+    blocked={key:{moment(t) for t in times if moment(t)} for key,times in (quality_blocked or {}).items() if key in THERMO_METRICS}
+    def veto(key,t,minutes):
+        if key not in blocked:
+            return False
+        return t in blocked[key] if minutes==5 else any(bucket(x,30)==bucket(t,30) for x in blocked[key])
+    for key in blocked:
+        recent[key]={t:row for t,row in recent.get(key,{}).items() if not veto(key,t,5)}
     # Refresh the queried interval only if its aggregation group succeeded.
     # A failed query preserves old validated points; an explicit gap does not
     # silently resurrect an old or now-rejected reading.
@@ -171,7 +178,7 @@ def merge(previous, campus, stamp, excluded=None):
                 continue
             if key in THERMO_METRICS:
                 row={**row,'instrument_quality':quality(row,key)}
-                if row['instrument_quality']=='rejected':continue
+                if row['instrument_quality']=='rejected' or veto(key,t,row['interval_minutes']):continue
             if row["interval_minutes"] == 5:
                 if refreshed(key, t) or (key == "rain_daily" and t in excluded):
                     continue

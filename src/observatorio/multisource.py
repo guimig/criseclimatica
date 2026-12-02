@@ -361,7 +361,8 @@ def build(dashboard, primary, campus, sensors, comparison, inmet, bulletins, sta
     counter_conflicts = {moment(r["end_at"]) for r in history["conflicts"]
                          if r["station"] == "ifc-araquari" and r["variable"] == "rain_daily_mm"
                          and r["method"] == "five_minute_counter_max"}
-    instrumental = merge_campus_history((previous or {}).get('campus_history'), campus, stamp, counter_conflicts)
+    instrumental = merge_campus_history((previous or {}).get('campus_history'), campus, stamp, counter_conflicts,
+                                        quality_blocked=quality_memory)
     reconstructed_raw = campus.get('rain_reconstruction', {})
     reconstructed, rain_archive = merge_rain((previous or {}).get('campus_rain_archive'), reconstructed_raw, stamp) if reconstructed_raw or (previous or {}).get('campus_rain_archive') else ({},{})
     from .campus_rain import METHOD as TOTAL_METHOD, validate_rain
