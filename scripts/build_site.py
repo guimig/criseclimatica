@@ -52,6 +52,7 @@ from observatorio.regional_quality import summarize as summarize_regional_qualit
 from observatorio.open_meteo import OpenMeteoClient, normalize  # noqa: E402
 from observatorio.pipeline import collect  # noqa: E402
 from observatorio.storage import write_json_atomic  # noqa: E402
+from observatorio.system_health import summarize as summarize_system_health, MAX_BYTES as HEALTH_MAX_BYTES
 from validate_site import validate as validate_staged_site  # noqa: E402
 
 
@@ -218,9 +219,18 @@ def build(
     previous_epagri_geo = None
     previous_epagri_notices = None
     previous_epagri_bulletins = None
+    previous_health = None
+    previous_health_unavailable = False
     if previous_url and fixture is None:
         previous_history = fetch_previous_json(previous_url, "data/history.json")
         previous_overview = fetch_previous_json(previous_url, "data/latest.json", max_bytes=800_000)
+        if previous_overview and previous_overview.get("system_health_published") is True:
+            try:
+                previous_health = fetch_previous_json(previous_url, "data/system_health.json", max_bytes=HEALTH_MAX_BYTES)
+                previous_health_unavailable = previous_health is None
+            except (RuntimeError, ValueError):
+                previous_health_unavailable = True
+                print("System health history unavailable; diagnostic continuity interrupted", file=sys.stderr)
         if previous_history is None and previous_overview and previous_overview.get("model_history_published") is True:
             raise RuntimeError("Previous model history missing; refusing history loss")
         previous_notices = fetch_previous_json(previous_url, "data/notice_history.json", max_bytes=2_000_000)
@@ -439,6 +449,15 @@ def build(
     dashboard['method_version'] = synthesis['method_version']
     classification = classify(dashboard, selected_detail, stamp)
     dashboard['risk_classification'] = classification
+    system_health = summarize_system_health(manifest, details, {
+        'inmet_notices': alerts, 'inmet_forecast': inmet_forecast, 'inmet_rain': rain,
+        'inmet_archive': archive, 'inmet_catalog': stations, 'cemaden_rain': cemaden,
+        'cemaden_sensors': cemaden_sensors, 'metar': observations, 'cptec': cptec,
+        'epagri_geo': epagri_geo, 'epagri_notices': epagri_notices,
+        'epagri_bulletins': epagri_bulletins, 'defesa_sc': defesa_sc, 'nasa_power': nasa,
+    }, comparison, campus, classification, stamp, previous=previous_health,
+        previous_unavailable=previous_health_unavailable, fixture=fixture is not None)
+    manifest['system_health_published'] = True
     synthesis['risk_classification'] = classification
     multisource_history['assessments'][-1]['risk_classification'] = history_snapshot(classification)
     manifest['multisource_history_published'] = True
@@ -465,7 +484,8 @@ def build(
     print(f"Advisory synthesis: primary={analysis['primary_location_id']} "
           f"municipalities={len(analysis['locations'])} "
           f"comparable_revisions={sum(row['revision']['status'] == 'comparable_publications' for row in analysis['locations'])}")
-    print(f"Araquari dashboard: level={dashboard['assessment']['suggested_level'] or 'not_determined'} "
+    print(f"Araquari dashboard: level={classification['level'] or 'not_determined'} "
+          f"method={classification['method_version']} missing={','.join(system_health['risk']['missing_requirements']) or 'none'} "
           f"epagri_evidence={len(dashboard['assessment']['evidence'])} "
           f"gauges={dashboard['gauge_distribution']['station_count']} observations_history={len(observation_history['records'])}")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -482,6 +502,7 @@ def build(
         publish_json(data / "model_forecast_history.json", model_archive)
         publish_json(data / "assessment_history.json", assessment_history)
         publish_json(data / "dashboard.json", dashboard)
+        publish_json(data / "system_health.json", system_health)
         publish_json(data / "observation_history.json", observation_history)
         publish_json(data / "analysis.json", analysis)
         publish_json(data / "forecast_snapshot.json", snapshot)
