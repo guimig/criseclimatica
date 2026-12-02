@@ -20,6 +20,7 @@ from observatorio.defesa_civil_sc import event_window as defesa_event_window
 from observatorio.multisource import validate_product as validate_multisource
 from observatorio.campus_station import validate_product as validate_campus
 from observatorio.system_health import validate_product as validate_system_health, MAX_BYTES as HEALTH_MAX_BYTES
+from observatorio.data_budget import report as report_data_budget
 
 
 def validate_frontend_assets(output: Path) -> None:
@@ -42,6 +43,7 @@ def validate_frontend_assets(output: Path) -> None:
 
 
 def validate(output: Path, *, fixture: bool = False) -> None:
+    report_data_budget(output / 'data')
     validate_frontend_assets(output)
     data = output / "data"
     overview = json.loads((data / "latest.json").read_text(encoding="utf-8"))
