@@ -339,6 +339,7 @@ def unavailable(checked_at: str, *, status: str = "unavailable") -> dict:
         "retrieval_method": "none", "last_successful_check": None,
         "request_timeout_seconds":REQUEST_TIMEOUT,"collection_budget_seconds":COLLECT_BUDGET_SECONDS,
         "last_attempt_at": None, "next_attempt_at": None, "consecutive_failures": 0,
+        "attempt_state": "not_attempted",
     }
 
 
@@ -386,6 +387,7 @@ def collect(locations: list[dict], checked_at: str, *, fixture: dict | None = No
                         "last_successful_check": previous.get("last_successful_check"),
                         "last_attempt_at": previous.get("last_attempt_at"),
                         "next_attempt_at": next_at,
+                        "attempt_state": "retry_deferred",
                         "consecutive_failures": min(MAX_FAILURE_COUNT, max(0, int(previous.get("consecutive_failures", 1)))),
                     })
                     return response
@@ -451,6 +453,7 @@ def collect(locations: list[dict], checked_at: str, *, fixture: dict | None = No
     if status == "unavailable":
         response = unavailable(checked_at)
         response["source_diagnostics"] = errors[:7]
+        response["attempt_state"] = "attempted"
         prior_count = (previous.get("consecutive_failures", 0) if isinstance(previous, dict) and previous.get("kind") == KIND else 0)
         failures = min(MAX_FAILURE_COUNT, max(0, int(prior_count)) + 1)
         wait_minutes = min(RETRY_MAX_MINUTES, RETRY_BASE_MINUTES * (2 ** min(failures - 1, 3)))
@@ -475,13 +478,16 @@ def collect(locations: list[dict], checked_at: str, *, fixture: dict | None = No
                 _enrich(post,body,locations,'official_article_body')
             except (CivilDefenseError,UnicodeError,ValueError):
                 post['text_origin']='excerpt_article_unavailable'
-    response = unavailable(checked_at, status=status if recent else "no_recent_publications")
+    # Partial coverage with no records is not a complete negative query.
+    effective_status = status if recent else "partial" if status == "partial" or errors else "no_recent_publications"
+    response = unavailable(checked_at, status=effective_status)
     response["publications"] = recent
     response["retrieval_method"] = retrieval_method
     response["last_successful_check"] = checked_at
     response["feeds_retrieved"] = fetched_feeds
     response["source_diagnostics"] = errors[:7]
     response["last_attempt_at"] = checked_at
+    response["attempt_state"] = "fixture" if fixture is not None else "attempted"
     response["next_attempt_at"] = None
     response["consecutive_failures"] = 0
     return response

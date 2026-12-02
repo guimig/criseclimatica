@@ -25,6 +25,8 @@ STATUSES = frozenset((
 DIRECT = frozenset(("available", "partial", "no_recent_data", "no_recent_reports",
                     "no_recent_notices", "no_recent_bulletins", "no_recent_publications"))
 FAILURES = frozenset(("unavailable", "stale", "access_restricted"))
+ATTEMPT_STATES = frozenset(("not_attempted", "attempted", "cache_reused", "retry_deferred"))
+DOWNLOAD_OUTCOMES = frozenset(("parsed", "no_local_stations", "download_failed", "parse_failed"))
 
 
 def clock(value, now):
@@ -84,8 +86,14 @@ def collect_rows(manifest, details, feeds, comparison, campus, stamp, *, fixture
                                feed.get("retrieved_at"), success,
                                checked if direct else None), now) if not fixture else None
         ref = clock(reference, now)
+        attempt_state = feed.get("archive_fetch_state") if key == "inmet_archive" else feed.get("attempt_state")
+        outcome = feed.get("last_download_outcome") if key == "inmet_archive" else None
+        next_attempt = moment(feed.get("next_archive_attempt_at") if key == "inmet_archive" else feed.get("next_attempt_at"))
         rows[key] = {
             "id": key, "status": state, "evaluated_at": checked,
+            "attempt_state": attempt_state if not fixture and attempt_state in ATTEMPT_STATES else None,
+            "next_attempt_at": iso(next_attempt) if not fixture and next_attempt and next_attempt > now else None,
+            "last_download_outcome": outcome if not fixture and outcome in DOWNLOAD_OUTCOMES else None,
             "reported_attempt_at": clock(feed.get("last_attempt_at"), now) if not fixture else None,
             "last_successful_check_at": last_success,
             "reference_at": ref, "reference_kind": reference_kind if ref else None,
@@ -118,6 +126,8 @@ def collect_rows(manifest, details, feeds, comparison, campus, stamp, *, fixture
         "metar": (latest((r.get("observed_at") for r in metar.get("stations", [])), now), "regional_observation"),
         "inmet_rain": (latest((r.get("observed_at") for r in inmet_rain.get("stations", [])), now), "regional_observation"),
         "inmet_forecast": (feeds["inmet_forecast"].get("issued_at"), "forecast_issue"),
+        "inmet_archive": (feeds["inmet_archive"].get("latest_observation_at"), "delayed_regional_observation"),
+        "defesa_sc": (latest((r.get("published_at") for r in feeds["defesa_sc"].get("publications", [])), now), "official_publication"),
         "epagri_notices": (latest((r.get("published_at") for r in feeds["epagri_notices"].get("notices", [])), now), "notice_publication"),
         "epagri_bulletins": (latest((r.get("published_at") for r in feeds["epagri_bulletins"].get("bulletins", [])), now), "bulletin_publication"),
         "inmet_catalog": (feeds["inmet_catalog"].get("retrieved_at"), "metadata_retrieval"),
@@ -162,7 +172,11 @@ def validate_product(data, stamp, *, fixture=False, classification=None):
         for key in ("evaluated_at", "reported_attempt_at", "last_successful_check_at", "reference_at"):
             if row.get(key) is not None and not clock(row[key], now):
                 raise ValueError("Invalid system health source clock")
-        if fixture and (row.get("last_successful_check_at") or row.get("reported_attempt_at")):
+        if (row.get("attempt_state") is not None and row["attempt_state"] not in ATTEMPT_STATES
+                or row.get("last_download_outcome") is not None and row["last_download_outcome"] not in DOWNLOAD_OUTCOMES
+                or row.get("next_attempt_at") is not None and (not moment(row["next_attempt_at"]) or moment(row["next_attempt_at"]) <= now)):
+            raise ValueError("Invalid system health attempt metadata")
+        if fixture and (row.get("last_successful_check_at") or row.get("reported_attempt_at") or row.get("attempt_state") or row.get("next_attempt_at") or row.get("last_download_outcome")):
             raise ValueError("Synthetic source cannot establish operational success")
         ref = row.get("reference_at")
         age = row.get("reference_age_minutes")

@@ -99,6 +99,8 @@ class InmetAnnualArchiveTests(unittest.TestCase):
             again = collect_archive(LOCATIONS, CATALOG, next_time, previous=first)
         self.assertEqual(again["status"], "cached")
         self.assertEqual(again["retrieved_at"], STAMP)
+        self.assertEqual(again["archive_fetch_state"], "cache_reused")
+        self.assertEqual(again["last_download_outcome"], "parsed")
         self.assertEqual(again["latest_observation_at"], first["latest_observation_at"])
 
     def test_download_failure_preserves_dated_previous_and_rate_limits_retries(self):
@@ -112,6 +114,28 @@ class InmetAnnualArchiveTests(unittest.TestCase):
         with patch("observatorio.inmet_archive._download_year", side_effect=AssertionError("Retry suppressed")):
             second = collect_archive(LOCATIONS, CATALOG, next_time, previous=stale)
         self.assertIn(second["status"], ("cached", "stale"))
+
+    def test_first_failed_archive_download_respects_retry_budget(self):
+        with patch("observatorio.inmet_archive._download_year", side_effect=InmetArchiveError("offline")) as request:
+            first = collect_archive(LOCATIONS, CATALOG, STAMP)
+            self.assertEqual(first["status"], "unavailable")
+            self.assertEqual(first["last_download_outcome"], "download_failed")
+            self.assertEqual(first["archive_fetch_state"], "attempted")
+            self.assertIsNone(first["last_download_at"])
+            later = (NOW+timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+            again = collect_archive(LOCATIONS, CATALOG, later, previous=first)
+            self.assertEqual(request.call_count, 1)
+            self.assertEqual(again["archive_fetch_state"], "retry_deferred")
+            self.assertEqual(again["last_attempt_at"], STAMP)
+            self.assertTrue(again["next_archive_attempt_at"])
+
+    def test_successful_download_with_invalid_zip_is_not_a_successful_parse(self):
+        with patch("observatorio.inmet_archive._download_year", return_value=b"invalid"):
+            result = collect_archive(LOCATIONS, CATALOG, STAMP)
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["last_download_outcome"], "parse_failed")
+        self.assertEqual(result["last_download_at"], STAMP)
+        self.assertIsNone(result["retrieved_at"])
 
     def test_delayed_annual_archive_identifies_source_lag_and_next_retry(self):
         first = collect_archive(LOCATIONS, CATALOG, STAMP, fixture_zip=archive_zip())
