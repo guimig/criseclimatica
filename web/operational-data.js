@@ -20,6 +20,7 @@
       reference:r.reference_at?(refs[r.reference_kind]||'Referência')+': '+date(r.reference_at):'Referência original não informada',
       lastSuccess:'Última consulta bem-sucedida conhecida: '+date(r.last_successful_check_at),
       coverage:r.coverage&&Number.isInteger(r.coverage.available)&&Number.isInteger(r.coverage.expected)&&r.coverage.available>=0&&r.coverage.available<=r.coverage.expected&&units[r.coverage.unit]?`${r.coverage.available}/${r.coverage.expected} ${units[r.coverage.unit]}`:'Cobertura não quantificada',
+      metricCoverage:Array.isArray(r.metric_coverage)?r.metric_coverage.filter(m=>m&&typeof m.fresh==='boolean').length?`${r.metric_coverage.filter(m=>m.fresh).length}/${r.metric_coverage.length} variáveis recentes; ${r.metric_coverage.filter(m=>m.fresh&&m.instrument_quality==='confirmed').length} com flags conferidas`:'' : '',
       failures:Number.isInteger(r.consecutive_failed_publications)&&r.consecutive_failed_publications>0?`${r.consecutive_failed_publications} publicação(ões) seguidas com falha/desatualização`:'',
       retry:r.attempt_state==='retry_deferred'?'Retentativa adiada'+(validClock(r.next_attempt_at)?' até '+date(r.next_attempt_at):''):''}));
   }
@@ -44,7 +45,7 @@
     if(type==='health'){
       const rows=healthRows(data);if(!rows)throw Error('contrato');
       if(data.history_status==='previous_unavailable')host.append(el('p','Histórico operacional anterior indisponível; continuidade interrompida.'));
-      table(host,['Produto','Estado na publicação','Referência e consulta','Cobertura'],rows.map(r=>[[r.source],[r.status,r.failures,r.retry],[r.reference,r.lastSuccess],[r.coverage]]));
+      table(host,['Produto','Estado na publicação','Referência e consulta','Cobertura'],rows.map(r=>[[r.source],[r.status,r.failures,r.retry],[r.reference,r.lastSuccess],[r.coverage,r.metricCoverage]]));
       const last=Array.isArray(data.daily)?data.daily.at(-1):null;
       if(Number.isInteger(last?.publications))host.append(el('p',`${last.publications} publicação(ões) registradas no último dia amostrado.`));
     }else{
