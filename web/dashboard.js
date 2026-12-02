@@ -188,8 +188,9 @@ function renderSummary() {
   el('publication-status').hidden=current&&!panel.fetchError&&!panel.incompleteHistory;
   el('publication-status').textContent=panel.fetchError?'Falha ao atualizar. Nova tentativa automática.':panel.incompleteHistory?'Histórico temporariamente indisponível.':data?'Coleta atrasada.':'Não foi possível carregar os dados.';
   el('level-dot').className='level-dot '+presentation.color;el('level-card').dataset.risk=presentation.color;
-  el('level-title').textContent=presentation.title;
-  el('level-kind').textContent=presentation.color==='neutral'?presentation.kind||'Dados parciais':data?.risk_classification?.coverage?.regional_reference_used?'Consultivo · referência regional':data?.risk_classification?.coverage?.forecast_resolution==='mixed_or_qualitative'?'Consultivo · previsão por turnos':'Consultivo';
+  const explicitRiskPolicy=!!data?.risk_classification&&Object.prototype.hasOwnProperty.call(data.risk_classification,'publication_policy');
+  el('level-title').textContent=explicitRiskPolicy?presentation.title:(riskNames[presentation.color]||presentation.title);
+  el('level-kind').textContent=presentation.color==='neutral'?(explicitRiskPolicy?presentation.kind||'Dados parciais':'Dados parciais'):data?.risk_classification?.coverage?.regional_reference_used?'Consultivo · referência regional':data?.risk_classification?.coverage?.forecast_resolution==='mixed_or_qualitative'?'Consultivo · previsão por turnos':'Consultivo';
   el('level-reason').textContent=data?.risk_classification?presentation.reason:!data?'Consultando os dados.':presentation.color==='verde'?'Chuva e vento abaixo das faixas de atenção.':presentation.reason.split('. ')[0]+'.';
   const coverageNode=el('level-coverage');
   if(coverageNode){
