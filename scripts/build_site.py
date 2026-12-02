@@ -486,11 +486,15 @@ def build(
         if r['id'] in ('open_meteo','cemaden_rain','cemaden_sensors','campus_ifc','inmet_notices','inmet_forecast',
                        'inmet_rain','defesa_sc','epagri_notices')
         and r['status'] in ('partial','stale','unavailable','not_configured','access_restricted','unknown')]
-    # A station with just one fresh variable is not full instrumental coverage.
+    # Freshness of all eight variables still cannot establish BME quality.
     campus_metrics=campus.get('metrics',{})
-    if campus.get('status')=='available' and not all(campus_metrics.get(key,{}).get('fresh_at_collection')
-                                                     for key in ('temperature','humidity','pressure','rain_daily','rain_intensity','wind_avg','wind_gust','wind_direction_deg')):
-        synthesis['source_limitations'].append({'id':'campus_ifc','status':'partial'})
+    if campus.get('status')=='available' and (
+            not all(campus_metrics.get(key,{}).get('fresh_at_collection')
+                    for key in ('temperature','humidity','pressure','rain_daily','rain_intensity','wind_avg','wind_gust','wind_direction_deg'))
+            or not all((campus_metrics.get(key,{}).get('latest') or {}).get('instrument_quality')=='confirmed'
+                       for key in ('temperature','humidity','pressure'))):
+        if not any(r['id']=='campus_ifc' for r in synthesis['source_limitations']):
+            synthesis['source_limitations'].append({'id':'campus_ifc','status':'partial'})
     synthesis['risk_classification'] = classification
     multisource_history['assessments'][-1]['risk_classification'] = history_snapshot(classification)
     manifest['multisource_history_published'] = True

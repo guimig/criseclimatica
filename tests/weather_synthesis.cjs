@@ -67,3 +67,20 @@ assert.equal(riskLevel({...snapshot,generated_at:new Date(now+300001).toISOStrin
 assert.equal(riskLevel({...snapshot,publication_policy:{...policy,maximum_age_minutes:180}},now).active,null);
 assert.equal(window.WeatherSynthesis.sourceLimitations({source_limitations:[{id:'campus_ifc',status:'partial'},{id:'defesa_sc',status:'unavailable'},{id:'unknown',status:'available'}]}).join('; '),'IFC parcial; Defesa Civil SC indisponível');
 console.log('Published risk expiry is not a new lower classification; source limitations are independent.');
+
+assert.equal(riskLevel({...snapshot,publication_policy:null},now).active,null);
+assert.equal(riskLevel({...snapshot,level:null,valid_until:until},now).title,'Atualização necessária');
+assert.equal(coverageSummary({...coverageProduct,publication_policy:policy},now,false).status,'limited');
+assert.equal(coverageSummary({...coverageProduct,publication_policy:policy},now+7200001,true).status,'stale');
+const sameReason={...orange,valid_until:until};
+assert.equal(riskDetailModel({...snapshot,candidates:[sameReason,orange]},now).validUntil,orange.valid_until);
+// Home and details use the same snapshot even if the contextual forecast has expired.
+global.WeatherSynthesis=window.WeatherSynthesis;
+const {riskPresentation}=require('../web/dashboard.js');
+const context={generated_at:stamp,valid_until:new Date(now-1).toISOString(),risk_classification:snapshot};
+assert.equal(riskPresentation(context,now).active,'laranja');
+assert.equal(riskPresentation(context,now+60000).active,null);
+assert.equal(riskPresentation({...context,generated_at:new Date(now-1000).toISOString()},now).active,null);
+delete global.WeatherSynthesis;
+assert.equal(riskPresentation(context,now).active,null);
+console.log('Home and details share classification validity; failed/mixed modules cannot fall back to a different level.');

@@ -134,10 +134,12 @@ function signalBrief(signal,data) {
 }
 function riskPresentation(data,now=Date.now()) {
   if(!data)return {color:'neutral',active:null,title:panel.fetchError?'Dados indisponíveis':'Consultando dados',kind:'Carregamento da publicação',reason:'Ainda não foi possível carregar uma publicação verificável. O painel tenta novamente automaticamente; consulte as fontes oficiais enquanto aguarda.'};
-  if(data.risk_classification?.publication_policy&&typeof WeatherSynthesis!=='undefined'){
-    const published=WeatherSynthesis.riskLevel(data.risk_classification,now);
-    if(!dashboardCurrent(data,now))return {color:'neutral',active:null,title:'Atualização necessária',kind:'Classificação publicada vencida',reason:'A última atualização perdeu validade. Avisos ainda vigentes permanecem disponíveis na seção de avisos, sem reconfirmação.'};
-    return published;
+  if(data.risk_classification&&Object.prototype.hasOwnProperty.call(data.risk_classification,'publication_policy')){
+    // The primary weather product has its own expiry. It cannot veto or
+    // renew a separately validated classification supported by other sources.
+    if(typeof WeatherSynthesis==='undefined'||typeof WeatherSynthesis.riskLevel!=='function'||data.risk_classification.generated_at!==data.generated_at)
+      return {color:'neutral',active:null,title:'Classificação indisponível',kind:'Publicação incompatível',reason:'Não foi possível verificar a identidade ou a validade da classificação publicada. Consulte os avisos oficiais.'};
+    return WeatherSynthesis.riskLevel(data.risk_classification,now);
   }
   if(!dashboardCurrent(data,now)){
     const active=(data.risk_classification?.candidates||[]).filter(c=>['applicable_official_notice','qualitative_epagri_evidence'].includes(c.basis)&&now<Date.parse(c.valid_until));
@@ -201,7 +203,7 @@ function renderSummary() {
   if(limitations){
     const sources=typeof WeatherSynthesis!=='undefined'?WeatherSynthesis.sourceLimitations(data?.synthesis):[];
     limitations.hidden=!sources.length;
-    limitations.textContent=sources.length?'Limitações das fontes: '+sources.join('; ')+'.':'';
+    limitations.textContent=sources.length?'Limitações das fontes na publicação: '+sources.join('; ')+'.':'';
   }
   for(const item of document.querySelectorAll('[data-risk-level]')){
     const active=item.dataset.riskLevel===(presentation.active||presentation.color);item.classList.toggle('is-active',active);
