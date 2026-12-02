@@ -32,3 +32,25 @@ assert.equal(model.expiredCount,1);assert.equal(model.covered,1);assert.equal(mo
 assert.equal(model.validUntil,until);
 assert.equal(riskDetailModel({...product,candidates:[expired],requirements:reqs},now).risk.active,null);
 assert.equal(riskDetailModel({...product,candidates:[],requirements:[]},now).activeCount,0);
+
+const {coverageSummary}=window.WeatherSynthesis;
+const coverageProduct={...product,method_version:'araquari-risk-v5',information_sufficiency:{kind:'coverage_of_normality_requirements_not_risk_or_probability'},requirements:[{id:'a',available:true,valid_until:until},{id:'b',available:false}]};
+assert.equal(coverageSummary(coverageProduct,now).status,'limited');
+assert.equal(coverageSummary(coverageProduct,now).covered,1);
+assert.equal(coverageSummary({...coverageProduct,requirements:[{id:'a',available:true,valid_until:until}]},now).status,'complete');
+assert.equal(coverageSummary(coverageProduct,now+7200000).covered,0);
+assert.equal(coverageSummary(coverageProduct,now,false).status,'stale');
+assert.equal(coverageSummary(product,now),null);
+require('../web/operational-data.js');
+const {matches,healthRows,verificationRows}=window.OperationalData;
+const manifest={schema_version:1,generated_at:stamp,publication_at:stamp};
+const diagnostic={...manifest,kind:'araquari_system_health_not_meteorological_risk',sources:['open_meteo','ecmwf','gfs','inmet_notices','inmet_forecast','inmet_rain','inmet_archive','inmet_catalog','cemaden_rain','cemaden_sensors','campus_ifc','metar','cptec','epagri_geo','epagri_notices','epagri_bulletins','defesa_sc','nasa_power'].map(id=>({id,status:'available'}))};
+assert.equal(matches(diagnostic,manifest,diagnostic.kind,now),true);
+assert.equal(matches({...diagnostic,publication_at:until},manifest,diagnostic.kind,now),false);
+assert.equal(matches({...diagnostic,fixture_mode:true},manifest,diagnostic.kind,now),false);
+assert.equal(healthRows(diagnostic).length,18);
+assert.equal(healthRows({...diagnostic,sources:diagnostic.sources.slice(0,17)}),null);
+const evaluation={location_id:'araquari',captures:[{}],metrics:[{model:'best_match',station:'420130701A',variable:'precipitation_mm',horizon_hours:24,sampled:1,matched:0,missing_observation:1,pending:0,mae:null,bias:null,rmse:null}]};
+assert.equal(verificationRows(evaluation)[0].mae,'—');
+assert.equal(verificationRows({...evaluation,metrics:[{...evaluation.metrics[0],mae:0}]}),null);
+console.log('Operational disclosure contracts and time-sensitive coverage passed.');

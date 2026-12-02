@@ -184,6 +184,14 @@ function renderSummary() {
   el('level-title').textContent=riskNames[presentation.color]||presentation.title;
   el('level-kind').textContent=presentation.color==='neutral'?'Dados parciais':data?.risk_classification?.coverage?.regional_reference_used?'Consultivo · referência regional':data?.risk_classification?.coverage?.forecast_resolution==='mixed_or_qualitative'?'Consultivo · previsão por turnos':'Consultivo';
   el('level-reason').textContent=data?.risk_classification?presentation.reason:!data?'Consultando os dados.':presentation.color==='verde'?'Chuva e vento abaixo das faixas de atenção.':presentation.reason.split('. ')[0]+'.';
+  const coverageNode=el('level-coverage');
+  if(coverageNode){
+    const coverage=typeof WeatherSynthesis!=='undefined'&&WeatherSynthesis.coverageSummary
+      ?WeatherSynthesis.coverageSummary(data?.risk_classification,Date.now(),current):null;
+    coverageNode.hidden=!coverage;
+    coverageNode.textContent=coverage?.label||'';
+    coverageNode.dataset.coverage=coverage?.status||'unknown';
+  }
   for(const item of document.querySelectorAll('[data-risk-level]')){
     const active=item.dataset.riskLevel===(presentation.active||presentation.color);item.classList.toggle('is-active',active);
     if(active)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');
