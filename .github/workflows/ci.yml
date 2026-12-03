@@ -45,6 +45,7 @@ jobs:
           node tests/web_reliability.cjs
           node tests/dashboard_behavior.cjs
           node tests/chart_utils.cjs
+          node tests/explore_navigation.cjs
           node tests/dashboard_loading.cjs
           node tests/campus_station.cjs
           node tests/publication_refresh.cjs

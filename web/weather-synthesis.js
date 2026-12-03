@@ -304,13 +304,48 @@
       target.append(history);
     }
   }
-  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,riskPublicationCurrent,hasPublicationPolicy,sourceLimitations,render};
+  const fullDashboardKind='araquari_weather_dashboard_not_official_decision';
+  const summaryKind='araquari_dashboard_summary_not_official_decision';
+  const omittedSeries=['forecast_series','synthesis.campus_history','synthesis.observation_history'];
+  const owns=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
+  function detailPublicationMatches(feed,latest,compact=false){
+    if(!feed||feed.schema_version!==1||feed.fixture_mode||feed.location_id!=='araquari'||feed.decision_automated!==false
+      ||feed.generated_at!==latest.generated_at||feed.publication_at!==latest.generated_at||!valid(feed.synthesis)
+      ||(feed.synthesis.generated_at!==undefined&&feed.synthesis.generated_at!==feed.generated_at)
+      ||(feed.synthesis.risk_classification?.generated_at!==undefined&&feed.synthesis.risk_classification.generated_at!==feed.generated_at))return false;
+    if(!compact)return feed.kind===fullDashboardKind;
+    const d=feed.distribution;
+    return latest.dashboard_summary_published===true&&latest.publication_at===latest.generated_at&&feed.fixture_mode===false
+      &&feed.kind===summaryKind&&feed.source_kind===fullDashboardKind&&d?.version===1&&d.series_included===false
+      &&d.series_source==='dashboard.json'&&Array.isArray(d.omitted_paths)&&d.omitted_paths.length===omittedSeries.length
+      &&omittedSeries.every((path,index)=>path===d.omitted_paths[index])
+      &&!owns(feed,'forecast_series')&&!owns(feed.synthesis,'observation_history')&&!owns(feed.synthesis,'campus_history');
+  }
+  async function readDetailJson(path){
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+    try{const r=await fetch(path,{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json();}
+    finally{clearTimeout(timer);}
+  }
+  async function loadDetailPublication(read=readDetailJson,now=Date.now()){
+    const latest=await read('./data/latest.json');
+    if(!latest||latest.schema_version!==1||latest.fixture_mode||!Number.isFinite(Date.parse(latest.generated_at))
+      ||Date.parse(latest.generated_at)>now+600000
+      ||(latest.publication_at!==undefined&&latest.publication_at!==latest.generated_at))throw Error('manifest');
+    // The detail synthesis never reads the three omitted series. Do not
+    // hydrate or join generations here; a full fallback must match the same manifest.
+    if(latest.dashboard_summary_published===true&&latest.publication_at===latest.generated_at){
+      try{const summary=await read('./data/dashboard_summary.json');if(detailPublicationMatches(summary,latest,true))return summary;}
+      catch{/* A legacy full product of the same generation remains usable. */}
+    }
+    const full=await read('./data/dashboard.json');
+    if(!detailPublicationMatches(full,latest))throw Error('publication');
+    return full;
+  }
+  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,riskPublicationCurrent,hasPublicationPolicy,sourceLimitations,render,loadDetailPublication};
   const target=document.getElementById('weather-synthesis-detail');
   if(target){let data=null,version=null,loading=false;
     async function load(){if(loading)return;loading=true;try{
-      const latest=await fetch('./data/latest.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('latest');return r.json();});
-      const feed=await fetch('./data/dashboard.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('dashboard');return r.json();});
-      if(feed.fixture_mode||feed.generated_at!==latest.generated_at||feed.publication_at!==latest.generated_at||!valid(feed.synthesis))throw Error('publication');
+      const feed=await loadDetailPublication();
       if(version&&Date.parse(feed.generated_at)<Date.parse(version))return;
       version=feed.generated_at;data={...feed.synthesis,alert_history:feed.alert_history};render(target,data,true);
     }catch{if(!data)target.replaceChildren(element('p','','Não foi possível consultar a síntese local. Nova tentativa automática.'));else render(target,data,true);}finally{loading=false;}}
