@@ -163,5 +163,27 @@ console.log('Nominal cadence shows closed slots only, rejects corrupt counts, an
   await scenario({...manifest,fixture_mode:true},summary,full,null,[paths[0]]);
   await scenario({...manifest,publication_at:older},summary,full,null,[paths[0]]);
   await scenario({...manifest,generated_at:new Date(now+660000).toISOString(),publication_at:undefined},summary,full,null,[paths[0]]);
-  console.log('Compact detail reader: manifest, exact omitted series, fixture rejection, same-generation fallback, and no full download on success passed.');
+  async function cachedScenario(latest,compact,legacy,options,expected,requests){
+    const seen=[];
+    const read=async path=>{const key=path.split('/').at(-1);seen.push(key);const value=[latest,compact,legacy][paths.indexOf(key)];if(value instanceof Error)throw value;return value;};
+    if(expected===null)await assert.rejects(()=>load(read,now,options));else assert.equal(await load(read,now,options),expected);
+    assert.deepEqual(seen,requests);
+  }
+  const cached={previous:summary,previousVersion:stamp};
+  await cachedScenario(manifest,summary,full,cached,summary,[paths[0]]);
+  await cachedScenario(manifest,summary,full,{...cached,force:true},summary,paths.slice(0,2));
+  await cachedScenario(manifest,{...summary,publication_at:older},full,{...cached,force:true},full,paths);
+  await cachedScenario(manifest,summary,full,{previous:full,previousVersion:stamp},summary,paths.slice(0,2));
+  await cachedScenario({...manifest,dashboard_summary_published:false},summary,full,cached,full,[paths[0],paths[2]]);
+  await cachedScenario({...manifest,generated_at:older,publication_at:older},summary,full,cached,null,[paths[0]]);
+  await cachedScenario({...manifest,publication_at:older},summary,full,cached,null,[paths[0]]);
+  await cachedScenario(manifest,summary,full,{previous:{...summary,distribution:{...summary.distribution,version:99}},previousVersion:stamp},summary,paths.slice(0,2));
+  const newer=new Date(now+60000).toISOString();
+  const newManifest={...manifest,generated_at:newer,publication_at:newer};
+  const newSummary={...summary,generated_at:newer,publication_at:newer,synthesis:{...synthesis,generated_at:newer,risk_classification:{generated_at:newer}}};
+  await cachedScenario(newManifest,newSummary,full,cached,newSummary,paths.slice(0,2));
+  await cachedScenario(newManifest,summary,full,cached,null,paths);
+  await cachedScenario(manifest,new Error('offline'),new Error('offline'),{...cached,force:true},null,paths);
+  await cachedScenario(newManifest,newSummary,full,{...cached,force:true},newSummary,paths.slice(0,2));
+  console.log('Compact detail reader: manifest, exact omitted series, fixture rejection, same-generation fallback, generation cache, forced refresh and rollback passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

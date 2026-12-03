@@ -326,11 +326,15 @@
     try{const r=await fetch(path,{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json();}
     finally{clearTimeout(timer);}
   }
-  async function loadDetailPublication(read=readDetailJson,now=Date.now()){
+  async function loadDetailPublication(read=readDetailJson,now=Date.now(),{previous=null,previousVersion=null,force=false}={}){
     const latest=await read('./data/latest.json');
     if(!latest||latest.schema_version!==1||latest.fixture_mode||!Number.isFinite(Date.parse(latest.generated_at))
       ||Date.parse(latest.generated_at)>now+600000
       ||(latest.publication_at!==undefined&&latest.publication_at!==latest.generated_at))throw Error('manifest');
+    if(Number.isFinite(Date.parse(previousVersion))&&Date.parse(latest.generated_at)<Date.parse(previousVersion))throw Error('Older publication received');
+    // Reuse only a verified compact product of the exact same generation.
+    // Legacy/full fallbacks stay retryable; do not retain their heavy series.
+    if(!force&&detailPublicationMatches(previous,latest,true))return previous;
     // The detail synthesis never reads the three omitted series. Do not
     // hydrate or join generations here; a full fallback must match the same manifest.
     if(latest.dashboard_summary_published===true&&latest.publication_at===latest.generated_at){
@@ -343,12 +347,16 @@
   }
   window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,riskPublicationCurrent,hasPublicationPolicy,sourceLimitations,render,loadDetailPublication,detailPublicationMatches};
   const target=document.getElementById('weather-synthesis-detail');
-  if(target){let data=null,version=null,loading=false;
-    async function load(){if(loading)return;loading=true;try{
-      const feed=await loadDetailPublication();
-      if(version&&Date.parse(feed.generated_at)<Date.parse(version))return;
-      version=feed.generated_at;data={...feed.synthesis,alert_history:feed.alert_history};render(target,data,true);
-    }catch{if(!data)target.replaceChildren(element('p','','Não foi possível consultar a síntese local. Nova tentativa automática.'));else render(target,data,true);}finally{loading=false;}}
-    load();setInterval(()=>{if(!document.hidden)load();},60000);window.addEventListener('online',load);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});document.getElementById('reload')?.addEventListener('click',load);
+  if(target){let data=null,version=null,compact=null,loading=false,failed=false;
+    async function load(force=false){if(loading)return;loading=true;try{
+      const feed=await loadDetailPublication(readDetailJson,Date.now(),{previous:compact,previousVersion:version,force:force||failed});
+      version=feed.generated_at;compact=feed.kind===summaryKind?feed:null;failed=false;
+      data={...feed.synthesis,alert_history:feed.alert_history};
+      // Re-render even with the same product: independent observation and risk clocks expire.
+      render(target,data,true);
+    }catch{failed=true;if(!data)target.replaceChildren(element('p','','Não foi possível consultar a síntese local. Nova tentativa automática.'));else render(target,data,true);}finally{loading=false;}}
+    load();setInterval(()=>{if(!document.hidden)load();},60000);
+    window.addEventListener('online',()=>load(true));document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
+    document.getElementById('reload')?.addEventListener('click',()=>load(true));
   }
 })();
