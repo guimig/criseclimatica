@@ -47,3 +47,22 @@ Meta Telegram >90% atingida por comparação de payloads reais (1.761.752 B lega
 - A05: 8/8 variáveis IFC recentes, temperatura/umidade/pressão ainda desconhecidas quanto à qualidade instrumental (flag bme_cal_ok ausente). Chuva 24h: 1.385/1.440 minutos validados, incompleta; janelas de 1h e 3h completas, 6/12/24h incompletas. Nenhuma nova consulta extraordinária ou intervenção instrumental. Ver #86.
 
 A06 e A07b aceitos tecnicamente. A07c aguarda integração do PR #106 com este complemento. A04/A05/A10 permanecem condicionados às evidências descritas; não ampliar o sistema apenas por falta de outras tarefas de desenvolvimento.
+
+## Aceite técnico consolidado — 03/12/2026, 15h17m36s BRT
+
+Base revisada: merge #107, `be643ed46c289fb570fa498bf670ab71ac81a456`. [CI pós-merge 47171539020](https://github.com/guimig/criseclimatica/actions/runs/47171539020) aprovado; [publicação 47171538891](https://github.com/guimig/criseclimatica/actions/runs/47171538891) build/deploy/audit success, 6/6 digests na primeira tentativa. [Artefato 15757713099](https://github.com/guimig/criseclimatica/actions/runs/47171538891/artifacts/15757713099) examinado localmente; SHA256 conferido. 54 JSON/8.391.209 B de 48 MB; 34 produtos JSON de topo com publication_at igual à geração; classificação integral, resumo e contexto Telegram exatamente iguais. Open-Meteo 20/20, recuperação da indisponibilidade transitória de 8/20 na geração 15h12; fallback ECMWF preservou as quatro variáveis locais naquela geração. Histórico multifontes 4.451/6.000 (307 bins finos e 4.144 demais), sem saturação; 9/9 slots fechados, não uptime.
+
+| Ciclo | Aceite atual e pendência |
+|---|---|
+| A01 | Encerrado quanto ao software, recuperação histórica sem pares validados; Telegram compacto homologado. |
+| A02 | Publicado; flags desconhecidas não entram em estatísticas confirmadas; calibração física pendente em A05. |
+| A03 | Publicado e homologado: identidade e validade consultiva, consumidor Telegram. |
+| A04 | Mecanismo implementado; [viabilidade empírica condicionada](A04_VIABILIDADE_OBSERVACIONAL_2026_12_03.md). 45 capturas/54 grupos/270 pendentes; 0/84 alvos-estação exatos no histórico de sete dias e zero temperatura local reportada. Primeira maturação 17h BRT. Não equiparar proximidade temporal a pares. |
+| A05 | Dependência externa (#86): 8/8 últimas leituras IFC simultâneas, bme_cal_ok ausente, 0 variáveis BME confirmadas; janela móvel 24h com 1.390/1.440 min validados, incompleta; Defesa Civil SC indisponível e INMET horário não configurado. |
+| A06 | Homologado; metas de bytes de JSON atingidas. Sem medição de latência HTTP. |
+| A07 | Encerrado tecnicamente: #92/#105/#106 integrados, publicados e auditados. [Nota A07](A07_RETENCAO_CONTINGENCIA_2026_12_02.md). |
+| A08 | Publicado; cadência nominal monitorada sem inferir uptime. |
+| A09 | #96 e #107 homologados, [A09b](A09B_SINTESE_COMPACTA_2026_12_03.md) publicado, #72 encerrado por substituição. |
+| A10 | Condicionado a benefício e comparabilidade comprovados; não ampliar automaticamente. |
+
+O aceite do desenvolvimento não encerra as dependências observacionais. O limite de qualidade física do IFC, disponibilidade externa, desempenho dos modelos, latência de rede e entrega de novas mensagens Telegram não foi resolvido ou provado por esta auditoria. Próximas ações: examinar geração ordinária após maturação A04; acompanhar #86 sem intervenção instrumental; considerar A10 somente mediante nova evidência. Não iniciar refatoração ou coleta adicional para preencher a espera. Registro permanente: #91.
