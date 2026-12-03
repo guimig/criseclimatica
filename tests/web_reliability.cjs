@@ -9,6 +9,8 @@ class Element {
   replaceChildren(...nodes) { this.children = nodes; this.textContent = ''; }
   setAttribute() {}
   addEventListener() {}
+  // This legacy harness has no explore panels or status descendants.
+  querySelector() { return null; }
   get childElementCount() { return this.children.length; }
   get text() { return this.textContent + this.children.map(n => n.text ?? n.textContent ?? String(n)).join(' '); }
 }
