@@ -55,6 +55,8 @@ jobs:
         run: python scripts/build_site.py --fixture tests/fixtures/open_meteo.json --stations-fixture tests/fixtures/inmet_catalog.json --output dist
       - name: Validate generated datasets
         run: python scripts/validate_site.py --output dist --fixture
+      - name: Verify chart series projection against existing chart reader
+        run: node tests/dashboard_series.cjs dist/data
       - name: Probe IFC rain counters and sensor validity (informational)
         if: github.event_name != 'pull_request'
         continue-on-error: true

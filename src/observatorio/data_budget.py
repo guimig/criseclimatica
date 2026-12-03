@@ -2,6 +2,7 @@
 from pathlib import Path
 from .notification_context import FILE_NAME as NOTIFICATION_FILE, MAX_BYTES as NOTIFICATION_MAX_BYTES
 from .dashboard_distribution import FILE_NAME as SUMMARY_FILE, MAX_BYTES as SUMMARY_MAX_BYTES
+from .dashboard_series import FILE_NAME as SERIES_FILE, MAX_BYTES as SERIES_MAX_BYTES
 
 # The per-file ceilings mirror build_site.fetch_previous_json. Never publish
 # state that the next cycle cannot retrieve under its existing safety limit.
@@ -18,6 +19,7 @@ RECOVERY_LIMITS = {
     'system_health.json':350_000, 'forecast_verification.json':350_000,
     NOTIFICATION_FILE: NOTIFICATION_MAX_BYTES,
     SUMMARY_FILE: SUMMARY_MAX_BYTES,
+    SERIES_FILE: SERIES_MAX_BYTES,
 }
 MAX_DATA_BYTES = 48_000_000
 MAX_JSON_FILES = 150

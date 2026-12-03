@@ -19,9 +19,10 @@ from .forecast_verification import STATIONS, FIELDS, RETENTION_DAYS, MIN_PAIRS, 
 
 from .notification_context import FILE_NAME as NOTIFICATION_FILE, FLAG as NOTIFICATION_FLAG
 from .dashboard_distribution import FILE_NAME as SUMMARY_FILE, FLAG as SUMMARY_FLAG
+from .dashboard_series import FILE_NAME as SERIES_FILE, FLAG as SERIES_FLAG
 
 BASE = 'https://guimig.github.io/criseclimatica/data/'
-FILES = ('latest.json', 'system_health.json', 'forecast_verification.json', NOTIFICATION_FILE, SUMMARY_FILE)
+FILES = ('latest.json', 'system_health.json', 'forecast_verification.json', NOTIFICATION_FILE, SUMMARY_FILE, SERIES_FILE)
 ATTEMPTS = 4
 
 
@@ -45,7 +46,7 @@ def prepare_contract(data_dir: Path):
                and p.get('generated_at') == stamp and p.get('publication_at') == stamp
                for p in payloads.values()):
         raise ValueError('Cannot audit mixed or synthetic publication')
-    if not all(latest.get(flag) is True for flag in ('system_health_published','forecast_verification_published',NOTIFICATION_FLAG,SUMMARY_FLAG)):
+    if not all(latest.get(flag) is True for flag in ('system_health_published','forecast_verification_published',NOTIFICATION_FLAG,SUMMARY_FLAG,SERIES_FLAG)):
         raise ValueError('Missing required operational product flags')
     return {'publication_at':stamp,
             'sha256':{name:hashlib.sha256(content).hexdigest() for name,content in raw.items()}}

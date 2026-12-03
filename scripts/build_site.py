@@ -57,6 +57,7 @@ from observatorio.system_health import summarize as summarize_system_health, MAX
 from observatorio.forecast_verification import summarize as verify_forecasts, MAX_BYTES as VERIFICATION_MAX_BYTES
 from observatorio.notification_context import project as project_notifications, FLAG as NOTIFICATION_FLAG, FILE_NAME as NOTIFICATION_FILE
 from observatorio.dashboard_distribution import project as project_summary, FLAG as SUMMARY_FLAG, FILE_NAME as SUMMARY_FILE
+from observatorio.dashboard_series import project as project_chart_series, FLAG as SERIES_FLAG, FILE_NAME as SERIES_FILE
 from validate_site import validate as validate_staged_site  # noqa: E402
 
 
@@ -530,6 +531,8 @@ def build(
     manifest[NOTIFICATION_FLAG] = True
     dashboard_summary=project_summary(dashboard)
     manifest[SUMMARY_FLAG]=True
+    dashboard_series=project_chart_series(dashboard)
+    manifest[SERIES_FLAG]=True
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="observatorio-build-", dir=output.parent) as temp:
         staged = Path(temp) / "site"
@@ -547,6 +550,7 @@ def build(
         publish_json(data / "dashboard.json", dashboard)
         publish_json(data / NOTIFICATION_FILE, notification_context)
         publish_json(data / SUMMARY_FILE, dashboard_summary)
+        publish_json(data / SERIES_FILE, dashboard_series)
         publish_json(data / "system_health.json", system_health)
         publish_json(data / "observation_history.json", observation_history)
         publish_json(data / "analysis.json", analysis)
