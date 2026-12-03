@@ -56,7 +56,7 @@ Base revisada: merge #107, `be643ed46c289fb570fa498bf670ab71ac81a456`. [CI pós-
 |---|---|
 | A01 | Encerrado quanto ao software, recuperação histórica sem pares validados; Telegram compacto homologado. |
 | A02 | Publicado; flags desconhecidas não entram em estatísticas confirmadas; calibração física pendente em A05. |
-| A03 | Publicado e homologado: identidade e validade consultiva, consumidor Telegram. |
+| A03 | Publicado e homologado: identidade e validade consultiva, consumidor Telegram. [Nota de expiração operacional](A03_CONTRATO_CLASSIFICACAO_2026_12_02.md): duas recusas por candidato vencido, recuperação após nova publicação; não flexibilizar automaticamente. |
 | A04 | Mecanismo implementado; [viabilidade empírica condicionada](A04_VIABILIDADE_OBSERVACIONAL_2026_12_03.md). 45 capturas/54 grupos/270 pendentes; 0/84 alvos-estação exatos no histórico de sete dias e zero temperatura local reportada. Primeira maturação 17h BRT. Não equiparar proximidade temporal a pares. |
 | A05 | Dependência externa (#86): 8/8 últimas leituras IFC simultâneas, bme_cal_ok ausente, 0 variáveis BME confirmadas; janela móvel 24h com 1.390/1.440 min validados, incompleta; Defesa Civil SC indisponível e INMET horário não configurado. |
 | A06 | Homologado; metas de bytes de JSON atingidas. Sem medição de latência HTTP. |
