@@ -44,7 +44,7 @@ function activeTopic(){
 function needsMunicipalDetail(topic=activeTopic()){return ['forecast','sources','all'].includes(topic);}
 function markTopic(topic,busy,block=false,message='Carregando dados deste assunto…'){
   if(topic==='all')return;
-  const pane=$('explore-'+topic),status=pane?.querySelector('.topic-load-status');
+  const pane=$('explore-'+topic),status=pane?.querySelector?.('.topic-load-status');
   if(!pane||!status)return;
   pane.setAttribute('aria-busy',String(busy));
   pane.dataset.topicBlocked=String(block);
