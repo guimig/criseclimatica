@@ -341,7 +341,7 @@
     if(!detailPublicationMatches(full,latest))throw Error('publication');
     return full;
   }
-  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,riskPublicationCurrent,hasPublicationPolicy,sourceLimitations,render,loadDetailPublication};
+  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,riskPublicationCurrent,hasPublicationPolicy,sourceLimitations,render,loadDetailPublication,detailPublicationMatches};
   const target=document.getElementById('weather-synthesis-detail');
   if(target){let data=null,version=null,loading=false;
     async function load(){if(loading)return;loading=true;try{

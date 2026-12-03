@@ -1,5 +1,5 @@
 'use strict';
-const panel = {data:null, history:null, variable:'precipitation_mm', hours:24, rainWindow:24, observedVariable:'precipitation_mm', station:'all', scope:'local', observedView:'auto', loadId:0,loading:false,fetchError:false};
+const panel = {data:null, history:null, variable:'precipitation_mm', hours:24, rainWindow:24, observedVariable:'precipitation_mm', station:'all', scope:'local', observedView:'auto', loadId:0,loading:false,fetchError:false,seriesState:'legacy'};
 const el = id => document.getElementById(id);
 const chartUtils=typeof WeatherCharts!=='undefined'?WeatherCharts:typeof require==='function'?require('./chart-utils.js'):null;
 const colors = ['#2f8548','#377fb1','#b27a2b','#8a5a9f','#bf4e48','#458a88'];
@@ -185,8 +185,9 @@ function dailyForecast(data) {
 function renderSummary() {
   const data=panel.data,current=dashboardCurrent(data),presentation=riskPresentation(data);
   el('publication-time').textContent=data?'Atualizado em '+date(data.generated_at):'Atualização indisponível';
-  el('publication-status').hidden=current&&!panel.fetchError&&!panel.incompleteHistory;
-  el('publication-status').textContent=panel.fetchError?'Falha ao atualizar. Nova tentativa automática.':panel.incompleteHistory?'Histórico temporariamente indisponível.':data?'Coleta atrasada.':'Não foi possível carregar os dados.';
+  const waiting=panel.seriesState==='loading'||panel.seriesState==='unavailable';
+  el('publication-status').hidden=current&&!panel.fetchError&&!panel.incompleteHistory&&!waiting;
+  el('publication-status').textContent=panel.fetchError?'Falha ao atualizar. Nova tentativa automática.':panel.seriesState==='loading'?'Carregando séries dos gráficos…':panel.seriesState==='unavailable'?'Séries dos gráficos temporariamente indisponíveis. Nova tentativa automática.':panel.incompleteHistory?'Histórico temporariamente indisponível.':data?'Coleta atrasada.':'Não foi possível carregar os dados.';
   el('level-dot').className='level-dot '+presentation.color;el('level-card').dataset.risk=presentation.color;
   const explicitRiskPolicy=!!data?.risk_classification&&Object.prototype.hasOwnProperty.call(data.risk_classification,'publication_policy');
   el('level-title').textContent=explicitRiskPolicy?presentation.title:(riskNames[presentation.color]||presentation.title);
@@ -378,8 +379,24 @@ function chartDescription(series,unit,cumulative=false) {
   const prefix=cumulative?'Maior acumulado amostrado':'Maior valor no recorte';
   return `${prefix}: ${num(peak.value)} ${unit} · ${peak.series.name} · ${chartUtils.date(peak.time)}${peak.rainQuality==='estimated'?' · estimativa por agregados':''}.`;
 }
+function renderSeriesStatus(){
+  const loading=panel.seriesState==='loading',message=loading?'Carregando séries desta publicação…':'Séries desta publicação indisponíveis. Nova tentativa automática.';
+  for(const id of ['plot','forecast-plot']){const target=el(id);target.replaceChildren(node('p','empty',message));}
+  for(const id of ['chart-legend','forecast-legend','observed-chart-data','forecast-chart-data'])el(id).replaceChildren();
+  for(const id of ['chart-tooltip','forecast-tooltip'])el(id).hidden=true;
+  for(const id of ['observed-period','forecast-period','observed-filter','observed-caption','forecast-caption','observed-chart-summary','forecast-chart-summary','station-coverage'])el(id).textContent='';
+  el('observed-status').textContent=message;el('forecast-status').textContent=message;
+  el('observed-source').textContent='Série observada';el('forecast-source').textContent='Série prevista';
+  el('observed-heading').textContent='Observações';el('forecast-heading').textContent='Previsão';
+  el('chart-heading').textContent='Observações e previsão';
+  el('chart-caption').textContent=(panel.chartExpired?'Publicação desatualizada. ':'')+'O resumo é independente das séries. Ausência de dados não significa zero.';
+  el('station-select').disabled=true;
+}
 function renderChart() {
   panel.chartExpired=!dashboardCurrent(panel.data);panel.chartValidity=chartValidity();
+  el('chart-panels').setAttribute('aria-busy',String(panel.seriesState==='loading'));
+  if(panel.seriesState==='loading'||panel.seriesState==='unavailable'){renderSeriesStatus();return;}
+  el('station-select').disabled=false;
   const data=panel.data,anchor=Number.isFinite(Date.parse(data?.generated_at))?Date.parse(data.generated_at):Date.now(),rain=panel.observedVariable==='precipitation_mm',forecastRain=panel.variable==='precipitation_mm';
   const nearby=rain&&panel.scope==='nearby',history=nearby?{records:data?.regional_rain_context?.records||[]}:panel.history;
   const dark=document.documentElement.dataset.theme==='dark';
@@ -433,7 +450,7 @@ function renderChart() {
   el('station-coverage').textContent=`${stations.size} ${stations.size===1?'estação':'estações'} · ${rain?(nearby?'entorno':'Araquari'):'leituras disponíveis'}`;
   el('forecast-period').textContent=`Próximas ${chartRangeLabel(panel.hours)} · ${date(new Date(base).toISOString())} — ${date(new Date(base+panel.hours*3600000).toISOString())}`;
   const endpoints=observed.flatMap(s=>s.points.filter(p=>p.rainQuality!=='partial'&&Number.isFinite(p.value)).map(p=>Date.parse(p.time))).filter(Number.isFinite),last=endpoints.length?new Date(Math.max(...endpoints)).toISOString():null;
-  el('observed-status').textContent=(last?'Última amostra completa: '+date(last)+'. ':'Sem amostras completas. ')+(panel.hours>168?'Histórico disponível: até 7 dias.':'');
+  el('observed-status').textContent=(last?'Última amostra completa: '+date(last)+'. ':'Sem amostras completas. ')+(panel.hours>168?'Histórico disponível: até 7 dias. ':'')+(panel.incompleteHistory?'Histórico externo temporariamente indisponível. Lacunas não significam zero.':'');
   const reference=forecastSource?.reference_at||data?.forecast?.reference_at||data?.forecast?.collected_at;
   el('forecast-status').textContent=validForecast?`${result.coverage} Referência da previsão: ${date(reference)}.`:'Sem previsão horária vigente.';
   el('observed-caption').textContent=rain?(snapshot?`Acumulado de ${panel.rainWindow} h por estação. Vazado: parcial; tracejado: estimado.`:`Cada ponto representa as ${panel.rainWindow} h anteriores à leitura. Janelas móveis não se somam. Vazado: parcial; tracejado: estimado; cinza: sem amostras.`):'Leituras por estação. Traço contínuo: vento; tracejado: rajada.';
@@ -731,6 +748,54 @@ function renderRiskExplanation(force=false) {
 function showAssessment() {renderRiskExplanation(true);if(!el('detail-dialog').open)el('detail-dialog').showModal();}
 
 async function readJson(path,retry='') {const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);try{const response=await fetch(retry?path+'?refresh='+encodeURIComponent(retry):path,{cache:'no-store',signal:controller.signal});if(!response.ok)throw new Error('HTTP '+response.status);return await response.json();}finally{clearTimeout(timer);}}
+function dashboardManifest(latest){
+  return !!latest&&latest.schema_version===1&&!latest.fixture_mode&&Number.isFinite(Date.parse(latest.generated_at))
+    &&Date.parse(latest.generated_at)<=Date.now()+600000
+    &&(latest.publication_at===undefined||latest.publication_at===latest.generated_at);
+}
+function legacyDashboardMatches(data,latest){
+  return !!data&&data.schema_version===1&&data.kind==='araquari_weather_dashboard_not_official_decision'
+    &&data.location_id==='araquari'&&data.decision_automated===false&&!data.fixture_mode
+    &&data.generated_at===latest.generated_at&&(latest.publication_at===undefined||data.publication_at===latest.generated_at);
+}
+function matchingHistory(history,latest){
+  return history?.kind==='araquari_point_observation_history_not_climatology'&&Array.isArray(history.records)
+    &&history.location_id==='araquari'&&!history.fixture_mode&&history.generated_at===latest.generated_at
+    &&(latest.publication_at===undefined||history.publication_at===latest.generated_at)?history:null;
+}
+const chartCampusKeys=['temperature','wind_avg','wind_gust','rain_1h'];
+const chartFallbackFields=new Set(['temperature_c','wind_kmh','gust_kmh','rain_1h_mm','rain_24h_mm']);
+function chartProductMatches(product,latest){
+  const c=product?.series_contract,h=product?.synthesis?.campus_history,rows=product?.synthesis?.observation_history;
+  const clocked=r=>!!r&&typeof r==='object'&&typeof r.time==='string'&&Number.isFinite(Date.parse(r.time));
+  return !!product&&latest.dashboard_series_published===true&&latest.publication_at===latest.generated_at
+    &&product.schema_version===1&&product.kind==='araquari_dashboard_chart_series_not_official_decision'
+    &&product.source_kind==='araquari_weather_dashboard_not_official_decision'&&product.location_id==='araquari'
+    &&product.decision_automated===false&&product.fixture_mode===false
+    &&product.generated_at===latest.generated_at&&product.publication_at===latest.generated_at
+    &&c?.version===1&&c.observation_history_scope==='ifc_chart_fallback_only'
+    &&c.external_observation_history==='observation_history.json'
+    &&Array.isArray(c.campus_series_keys)&&c.campus_series_keys.length===chartCampusKeys.length
+    &&chartCampusKeys.every((k,i)=>c.campus_series_keys[i]===k)
+    &&Array.isArray(product.forecast_series)&&product.forecast_series.every(clocked)
+    &&h?.version===1&&h.series&&typeof h.series==='object'&&!Array.isArray(h.series)
+    &&Object.entries(h.series).every(([k,list])=>chartCampusKeys.includes(k)&&Array.isArray(list)&&list.every(clocked))
+    &&Array.isArray(rows)&&rows.every(r=>r&&r.source==='ifc'&&typeof r.station==='string'
+      &&chartFallbackFields.has(r.variable)&&typeof r.end_at==='string'&&Number.isFinite(Date.parse(r.end_at)));
+}
+function hydrateDashboard(summary,series){
+  // Never allow arbitrary series fields to override the validated summary or risk.
+  return {...summary,forecast_series:series.forecast_series,
+    synthesis:{...summary.synthesis,campus_history:series.synthesis.campus_history,
+      observation_history:series.synthesis.observation_history}};
+}
+function showEssentialSnapshot(summary){
+  if(panel.data&&Date.parse(summary.generated_at)<Date.parse(panel.data.generated_at))throw Error('Older publication received');
+  if(panel.data?.generated_at===summary.generated_at&&!['loading','unavailable'].includes(panel.seriesState))return;
+  // A new generation must not inherit history or graphics from the previous one.
+  panel.data=summary;panel.history=null;panel.seriesState='loading';panel.incompleteHistory=true;panel.fetchError=false;
+  renderSummary();renderRecent();renderChart();
+}
 async function loadDashboard() {
   if(panel.loading)return;
   panel.loading=true;
@@ -738,24 +803,52 @@ async function loadDashboard() {
   try{
     let loaded;
     for(let attempt=0;attempt<2;attempt++){
-      // CDN edges can briefly serve different artifacts during a deployment.
-      // Retry the whole read with a fresh cache key, keeping all identity checks.
+      // A fresh key retries the entire generation, never just a mixed fragment.
       const retry=attempt?Date.now()+'-'+id:'';
       try{
-        const [latest,data,history]=await Promise.all([readJson('./data/latest.json',retry),readJson('./data/dashboard.json',retry),readJson('./data/observation_history.json',retry).catch(()=>null)]);
-        if(latest.schema_version!==1||latest.fixture_mode||data.fixture_mode||data.schema_version!==1||data.kind!=='araquari_weather_dashboard_not_official_decision'||data.location_id!=='araquari'||data.decision_automated!==false||!Number.isFinite(Date.parse(data.generated_at))||Date.parse(data.generated_at)>Date.now()+600000)throw new Error('Invalid dashboard source');
-        if(latest.publication_at!==undefined&&(latest.publication_at!==latest.generated_at||data.publication_at!==latest.generated_at))throw new Error('Dashboard publication mismatch');
-        if(latest.generated_at!==data.generated_at)throw new Error('Publication mismatch');
-        loaded={data,history:history?.kind==='araquari_point_observation_history_not_climatology'&&Array.isArray(history.records)&&history?.location_id==='araquari'&&!history.fixture_mode&&history.generated_at===data.generated_at&&(latest.publication_at===undefined||history.publication_at===latest.generated_at)?history:null};break;
+        const latest=await readJson('./data/latest.json',retry);
+        if(!dashboardManifest(latest))throw Error('Invalid dashboard manifest');
+        if(panel.data&&Date.parse(latest.generated_at)<Date.parse(panel.data.generated_at))throw Error('Older publication received');
+        const matcher=typeof WeatherSynthesis!=='undefined'?WeatherSynthesis.detailPublicationMatches:null;
+        const compact=latest.dashboard_summary_published===true&&latest.dashboard_series_published===true
+          &&latest.publication_at===latest.generated_at&&typeof matcher==='function';
+        if(compact){
+          const summary=await readJson('./data/dashboard_summary.json',retry).catch(()=>null);
+          if(matcher(summary,latest,true)){
+            showEssentialSnapshot(summary);
+            const [series,history]=await Promise.all([readJson('./data/dashboard_series.json',retry).catch(()=>null),
+              readJson('./data/observation_history.json',retry).catch(()=>null)]);
+            if(chartProductMatches(series,latest)){
+              loaded={data:hydrateDashboard(summary,series),history:matchingHistory(history,latest),seriesState:'ready'};break;
+            }
+            // Same-generation full fallback. The already fetched external
+            // history is reused; a failed series must not trigger duplicate history requests.
+            const full=await readJson('./data/dashboard.json',retry);
+            if(!legacyDashboardMatches(full,latest)||!matcher(full,latest,false)
+              ||!Array.isArray(full.forecast_series)||!Array.isArray(full.synthesis.observation_history)
+              ||!full.synthesis.campus_history?.series)throw Error('Dashboard series unavailable');
+            loaded={data:full,history:matchingHistory(history,latest),seriesState:'ready'};break;
+          }
+        }
+        const [data,history]=await Promise.all([readJson('./data/dashboard.json',retry),
+          readJson('./data/observation_history.json',retry).catch(()=>null)]);
+        if(!legacyDashboardMatches(data,latest))throw Error('Invalid dashboard source or publication mismatch');
+        loaded={data,history:matchingHistory(history,latest),seriesState:'legacy'};break;
       }catch(error){if(attempt===1)throw error;}
     }
-    if(!loaded)throw new Error('Publication mismatch');if(id!==panel.loadId)return;
-    if(panel.data&&Date.parse(loaded.data.generated_at)<Date.parse(panel.data.generated_at))throw new Error('Older publication received');
+    if(!loaded)throw Error('Publication mismatch');if(id!==panel.loadId)return;
+    if(panel.data&&Date.parse(loaded.data.generated_at)<Date.parse(panel.data.generated_at))throw Error('Older publication received');
     panel.incompleteHistory=!loaded.history;
     if(!loaded.history&&panel.data?.generated_at===loaded.data.generated_at)loaded.history=panel.history;
-    panel.data=loaded.data;panel.history=loaded.history;panel.fetchError=false;
+    panel.data=loaded.data;panel.history=loaded.history;panel.seriesState=loaded.seriesState;panel.fetchError=false;
     return true;
-  }catch(err){if(id!==panel.loadId)return;console.error('Dashboard unavailable:',err.message);panel.fetchError=true;return false;}
+  }catch(err){
+    if(id!==panel.loadId)return;
+    console.error('Dashboard unavailable:',err.message);
+    // A verified summary remains valid even when both chart transports fail.
+    if(panel.seriesState==='loading'){panel.seriesState='unavailable';panel.incompleteHistory=true;panel.fetchError=false;return true;}
+    panel.fetchError=true;return false;
+  }
   finally{if(id===panel.loadId){panel.loading=false;el('refresh').disabled=false;renderSummary();renderRecent();renderChart();}}
 }
 function selectVariable(variable) {panel.variable=variable;if(el('forecast-variable'))el('forecast-variable').value=variable;for(const button of document.querySelectorAll('[data-variable]')){const selected=button.dataset.variable===variable;button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));}renderChart();}
@@ -788,7 +881,7 @@ if(typeof document!=='undefined'){
 
 
   const publicationRefresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({
-    getVersion:()=>panel.data?.generated_at,needsReload:()=>panel.incompleteHistory||panel.fetchError,readLatest:()=>readJson('./data/latest.json'),
+    getVersion:()=>panel.data?.generated_at,needsReload:()=>panel.incompleteHistory||panel.fetchError||panel.seriesState==='unavailable',readLatest:()=>readJson('./data/latest.json'),
     reload:loadDashboard,isVisible:()=>!document.hidden,
     onSuccess:()=>{panel.fetchError=false;renderSummary();},
     onError:()=>{panel.fetchError=true;renderSummary();}}):null;
