@@ -13,3 +13,7 @@
 /* Old wrapping cards must not create a second column inside a narrow source tile. */
 .explore-page .source-health-item{flex-wrap:nowrap;min-height:0}.explore-page .source-health-item small{flex-basis:auto;min-width:0;max-width:100%;overflow-wrap:anywhere}.explore-page .explore-content [role="tabpanel"]>*+*{margin-top:18px}
 @media(max-width:620px){.explore-page .header-right .header-link{display:inline-flex}}
+
+/* A not-yet-requested topic is not a failed weather source. */
+[data-explore-panel][data-topic-blocked="true"] > :not(.explore-heading):not(.topic-load-status){display:none!important}
+.topic-load-status{padding:16px;border:1px solid var(--border);border-radius:9px;background:var(--panel);color:var(--muted)}

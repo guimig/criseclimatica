@@ -72,11 +72,19 @@ def main():
         browser=playwright.chromium.launch()
         for width,height in [(1440,1100),(768,1050),(390,844),(320,900)]:
             context=browser.new_context(viewport={'width':width,'height':height},color_scheme='light')
-            context.route('**/data/**',lambda route: route.fulfill(content_type='application/json',body=json.dumps(data.get('data/'+route.request.url.split('/data/')[-1].split('?')[0],{}))))
+            requests=[]
+            def route_data(route):
+                name=route.request.url.split('/data/')[-1].split('?')[0]
+                requests.append(name)
+                route.fulfill(content_type='application/json',body=json.dumps(data.get('data/'+name,{})))
+            context.route('**/data/**',route_data)
             page=context.new_page();errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
             try:
                 page.goto(url+'dados.html#cemaden-title')
                 page.locator('#cemaden-data .rain-station').first.wait_for()
+                page.wait_for_function('!state.topicLoading')
+                assert all(name in requests for name in ('cemaden.json','cemaden_sensors.json','observations.json','rain_gauges.json')),requests
+                assert not any(name in requests for name in ('analysis.json','coverage.json','notice_history.json','history.json','stations.json','places/araquari.json')),requests
                 assert page.get_by_role('tab',name='Medições',exact=True).get_attribute('aria-selected')=='true'
                 assert page.locator('[data-explore-panel]:visible').count()==1
                 assert page.locator('#cemaden-data .rain-station').count()==3
@@ -91,10 +99,12 @@ def main():
                 page.screenshot(path=str(OUTPUT/f'details-observations-light-{width}.png'),full_page=True)
                 page.locator('#theme-toggle').click()
                 page.screenshot(path=str(OUTPUT/f'details-observations-dark-{width}.png'),full_page=True)
-                # All topics retain their data nodes; tab switches do not issue new data requests.
+                # First visit requests topic dependencies; revisits reuse the same publication.
                 for name in ['Visão geral','Previsões','Avisos','Histórico e redes','Fontes','Medições']:
                     page.get_by_role('tab',name=name,exact=True).click()
+                    page.wait_for_function('!state.topicLoading')
                     assert page.locator('[data-explore-panel]:visible').count()==1
+                    assert page.locator('[data-explore-panel]:visible').get_attribute('aria-busy')=='false'
                     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),name+' overflow'
                     for theme in ('light','dark'):
                         if page.locator('html').get_attribute('data-theme')!=theme:page.locator('#theme-toggle').click()
@@ -105,8 +115,12 @@ def main():
                         check_style_system(page)
                         page.screenshot(path=str(OUTPUT/f'style-{page.locator("[data-explore-panel]:visible").get_attribute("data-explore-panel")}-{theme}-{width}.png'),full_page=True)
                         panel.locator('details').evaluate_all("els=>els.forEach(el=>el.open=false)")
+                before=requests.count('cptec.json')
                 page.get_by_role('tab',name='Previsões',exact=True).click()
                 page.locator('#chart svg').wait_for()
+                page.wait_for_function('!state.topicLoading')
+                assert requests.count('cptec.json')==before
+                assert requests.count('cemaden.json')==1,requests
                 hint=page.locator('.chart-panel .chart-hint').inner_text()
                 assert all(key in hint for key in ('Tab','setas','Enter','Esc')),hint
                 page.locator('#chart svg').focus();page.keyboard.press('Home')

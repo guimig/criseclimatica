@@ -95,8 +95,8 @@ def main():
             request.fulfill(content_type='application/json',body=json.dumps(details.get(key,{})))
         context.route('**/data/**',detailed_route)
         detail=context.new_page();detail.clock.install(time=datetime.now(timezone.utc))
-        detail.goto(url+'dados.html#model-comparison');detail.locator('#model-comparison svg.weather-chart').wait_for()
-        detail.wait_for_function('state.incompletePublication')
+        detail.goto(url+'dados.html#cemaden-title')
+        detail.wait_for_function('!state.topicLoading&&state.incompletePublication')
         fail_cemaden=False
         detail.clock.fast_forward(61000)
         detail.wait_for_function('state.cemaden!==null&&!state.incompletePublication')
@@ -123,6 +123,8 @@ def main():
         fail_cemaden=False
         detail.clock.fast_forward(61000)
         detail.wait_for_function('!state.incompletePublication')
+        detail.get_by_role('tab',name='Previsões',exact=True).click()
+        detail.locator('#model-comparison svg.weather-chart').wait_for()
         detail.get_by_label('Variável da comparação',exact=True).select_option('gust_kmh')
         detail.get_by_label('Período da comparação',exact=True).select_option('72')
         newer=(datetime.now(timezone.utc)+timedelta(minutes=1)).isoformat().replace('+00:00','Z')

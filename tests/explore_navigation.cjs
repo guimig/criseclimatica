@@ -19,15 +19,17 @@ function setup(horizontal){
   const location={hash:'#anchor'},entries=['#anchor'];let pointer=0;
   const window=element('window'),media=element('media');media.matches=horizontal;
   const history={pushState(_,__,hash){entries.splice(pointer+1);entries.push(hash);pointer++;location.hash=hash;}};
-  const document={querySelectorAll:s=>s==='[data-explore-tab]'?tabs:s==='[data-explore-panel]'?panels:[],querySelector:()=>skip,getElementById:id=>elements.find(e=>e.id===id),documentElement:{classList:{add(){}}}};
-  runInNewContext(script,{document,location,history,window,matchMedia:()=>media,requestAnimationFrame:fn=>fn()});
+  const events=[];
+  const document={querySelectorAll:s=>s==='[data-explore-tab]'?tabs:s==='[data-explore-panel]'?panels:[],querySelector:()=>skip,getElementById:id=>elements.find(e=>e.id===id),documentElement:{classList:{add(){}}},dispatchEvent(e){events.push(e);}};
+  class CustomEvent{constructor(type,options){this.type=type;this.detail=options.detail;}}
+  runInNewContext(script,{document,location,history,window,CustomEvent,matchMedia:()=>media,requestAnimationFrame:fn=>fn()});
   function event(el,type,properties={}){const e={button:0,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},...properties};el.listeners[type](e);return e;}
-  return {tabs,panels,main,skip,media,tablist,details,anchor,location,active:()=>active,event,entries,
+  return {tabs,panels,main,skip,media,tablist,details,anchor,location,active:()=>active,event,entries,events,
     back(){pointer--;location.hash=entries[pointer];window.listeners.popstate();},forward(){pointer++;location.hash=entries[pointer];window.listeners.popstate();}};
 }
 for(const horizontal of [false,true]){
   const s=setup(horizontal),{tabs,panels,main,skip,media,tablist,event}=s;
-  const selected=i=>{assert.equal(tabs.filter(t=>t.attributes['aria-selected']==='true').length,1);assert.equal(tabs[i].attributes['aria-selected'],'true');assert.equal(tabs[i].tabIndex,0);assert.equal(panels.filter(p=>!p.hidden).length,1);assert.equal(panels[i].hidden,false);};
+  const selected=i=>{assert.equal(tabs.filter(t=>t.attributes['aria-selected']==='true').length,1);assert.equal(tabs[i].attributes['aria-selected'],'true');assert.equal(tabs[i].tabIndex,0);assert.equal(panels.filter(p=>!p.hidden).length,1);assert.equal(panels[i].hidden,false);assert.equal(s.events.at(-1).type,'observatorysectionchange');assert.equal(s.events.at(-1).detail.name,tabs[i].dataset.exploreTab);};
   const next=horizontal?'ArrowRight':'ArrowDown',previous=horizontal?'ArrowLeft':'ArrowUp';
   selected(2);assert.equal(s.details.open,true);assert.equal(s.anchor.scrolled,true);
   assert.equal(tablist.attributes['aria-orientation'],horizontal?'horizontal':'vertical');
