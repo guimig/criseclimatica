@@ -57,6 +57,18 @@ class RefreshScheduleTests(unittest.TestCase):
         self.assertTrue(refresh_needed(self.sample(200),NOW))
         self.assertTrue(refresh_needed({**self.sample(), 'valid_until':NOW.isoformat()},NOW))
 
+    def test_dashboard_limit_matches_staged_and_contingency_read(self):
+        from observatorio.data_budget import RECOVERY_LIMITS,DASHBOARD_MAX_BYTES
+        self.assertEqual(RECOVERY_LIMITS['dashboard.json'],DASHBOARD_MAX_BYTES)
+        with tempfile.TemporaryDirectory() as directory:
+            response=MagicMock()
+            response.__enter__.return_value.read.return_value=b' '* (DASHBOARD_MAX_BYTES+1)
+            path=Path(directory)/'out'
+            with patch('sys.argv',['check_refresh','--github-output',str(path)]),patch('check_refresh.urlopen',return_value=response):
+                main()
+            response.__enter__.return_value.read.assert_called_once_with(DASHBOARD_MAX_BYTES+1)
+            self.assertEqual(path.read_text(),'refresh=true\n')
+
     def test_probe_url_has_a_new_clock_key(self):
         with tempfile.TemporaryDirectory() as directory:
             response=MagicMock();response.__enter__.return_value.read.return_value=json.dumps(self.sample()).encode()

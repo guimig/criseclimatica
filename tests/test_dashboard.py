@@ -13,6 +13,7 @@ from observatorio.protocol import assess, reference, qualitative_match
 from observatorio.dashboard import gauge_distribution, merge_observations, summarize, HISTORY_KIND, station_catalog, regional_rain_context
 from build_site import build
 from validate_site import validate
+from observatorio.dashboard_distribution import project
 
 NOW=datetime(2026,11,6,20,tzinfo=timezone.utc)
 STAMP='2026-11-06T20:00:00Z'
@@ -298,6 +299,10 @@ class DeploymentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target=Path(directory)/'site';build(target,fixture=ROOT/'tests/fixtures/open_meteo.json')
             p=target/'data/dashboard.json';data=json.loads(p.read_text());data['assessment']['official_level']='verde';p.write_text(json.dumps(data))
+            # The distributed summary must reject divergence first; after making
+            # the two products consistent, the original semantic guard must still reject the forged level.
+            with self.assertRaisesRegex(ValueError,'Essential dashboard projection differs'):validate(target,fixture=True)
+            (target/'data/dashboard_summary.json').write_text(json.dumps(project(data)))
             with self.assertRaisesRegex(ValueError,'qualitative reference levels'):validate(target,fixture=True)
 
     def test_already_published_observation_history_cannot_silently_disappear(self):

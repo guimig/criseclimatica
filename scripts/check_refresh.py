@@ -7,9 +7,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+from observatorio.data_budget import DASHBOARD_MAX_BYTES
 
 KIND = 'araquari_weather_dashboard_not_official_decision'
 
@@ -41,8 +45,8 @@ def main() -> None:
             request = Request('https://guimig.github.io/criseclimatica/data/dashboard.json?check_at='+str(int(checked_at.timestamp())),
                               headers={'Cache-Control': 'no-cache', 'User-Agent': 'criseclimatica-refresh-check'})
             with urlopen(request, timeout=15) as response:
-                raw = response.read(2_000_001)
-            if len(raw) > 2_000_000:
+                raw = response.read(DASHBOARD_MAX_BYTES+1)
+            if len(raw) > DASHBOARD_MAX_BYTES:
                 raise ValueError('Oversized dashboard')
             refresh = refresh_needed(json.loads(raw), datetime.now(timezone.utc))
             reason = 'publication requires collection' if refresh else 'publication is less than 25 minutes old'

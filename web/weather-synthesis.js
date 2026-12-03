@@ -24,10 +24,19 @@
     return {members:rows,count:rows.length,mean:values.reduce((a,b)=>a+b,0)/values.length,median:values.length%2?values[mid]:(values[mid-1]+values[mid])/2,max:values.at(-1),min:values[0],unit:rows[0].unit};
   }
   const riskNames={verde:'Normalidade',azul:'Preparação',amarelo:'Atenção',laranja:'Alerta',vermelho:'Alerta máximo',roxo:'Calamidade'};
+  const hasPublicationPolicy=product=>!!product&&Object.prototype.hasOwnProperty.call(product,'publication_policy');
+  function riskPublicationCurrent(product,now=Date.now()){
+    if(!hasPublicationPolicy(product))return true; // pre-policy historical products
+    const p=product.publication_policy,t=Date.parse(product.generated_at);
+    return !!p&&p.version===1&&p.maximum_age_minutes===120&&p.future_tolerance_minutes===5
+      &&p.expired_snapshot==='no_automatic_reclassification'
+      &&p.retained_notices==='separate_unconfirmed_official_context'
+      &&Number.isFinite(t)&&now-t>=-300000&&now-t<=7200000;
+  }
   function coverageSummary(product,now=Date.now(),publicationCurrent=true){
     if(!product||product.method_version!=='araquari-risk-v5'||product.information_sufficiency?.kind!=='coverage_of_normality_requirements_not_risk_or_probability')return null;
     const rows=product.requirements;
-    if(!publicationCurrent)return {status:'stale',label:'Cobertura informacional: atualização necessária'};
+    if((!hasPublicationPolicy(product)&&!publicationCurrent)||!riskPublicationCurrent(product,now))return {status:'stale',label:'Cobertura informacional: atualização necessária'};
     if(!Array.isArray(rows)||!rows.length||rows.some(r=>!r||typeof r.id!=='string')||new Set(rows.map(r=>r.id)).size!==rows.length)return null;
     const covered=rows.filter(r=>r.available===true&&live(r,now)).length;
     const status=covered===rows.length?'complete':'limited';
@@ -36,7 +45,16 @@
   function riskLevel(product,now=Date.now()){
     const neutral={color:'neutral',active:null,title:'Sem classificação',kind:'Dados parciais',reason:'Faltam referências atuais para definir o nível.'};
     if(!product||!['araquari-risk-v2','araquari-risk-v3','araquari-risk-v4','araquari-risk-v5'].includes(product.method_version)||product.kind!=='consultative_risk_level_not_official_decision'||product.official_level!==null||!Array.isArray(product.candidates))return neutral;
-    if(Date.parse(product.generated_at)>now+600000)return neutral;
+    if(hasPublicationPolicy(product)){
+      const stale={...neutral,title:'Atualização necessária',kind:'Classificação publicada vencida',reason:'A classificação publicada perdeu atualidade ou validade. Consulte os avisos oficiais e aguarde nova avaliação.'};
+      if(!riskPublicationCurrent(product,now))return stale;
+      if(product.level===null)return product.valid_until===null?neutral:stale;
+      const selected=product.candidates.find(c=>c&&c.level===product.level&&c.reason===product.reason
+        &&c.basis===product.basis&&c.valid_until===product.valid_until&&Array.isArray(c.evidence)&&c.evidence.length);
+      if(!selected||!live(selected,now)||!riskNames[product.level]||product.level==='roxo')return stale;
+      return {color:product.level,active:product.level,title:riskNames[product.level],kind:'Consultivo',reason:product.reason};
+    }
+    if(!Number.isFinite(Date.parse(product.generated_at))||Date.parse(product.generated_at)>now+600000)return neutral;
     const order=Object.keys(riskNames);
     const candidates=product.candidates.filter(c=>c&&order.includes(c.level)&&c.level!=='roxo'&&typeof c.reason==='string'&&Array.isArray(c.evidence)&&c.evidence.length&&live(c,now)).sort((a,b)=>order.indexOf(b.level)-order.indexOf(a.level));
     const c=candidates[0];return c?{color:c.level,active:c.level,title:riskNames[c.level],kind:'Consultivo',reason:c.reason}:neutral;
@@ -83,7 +101,7 @@
     return {risk,active,expired,requirements,levels,
       activeCount:candidates.filter(c=>live(c,now)).length,expiredCount:candidates.filter(c=>!live(c,now)).length,
       covered:requirements.filter(r=>r.current).length,
-      validUntil:risk.active?active.find(g=>g.level===risk.active&&g.reason===risk.reason)?.entries[0]?.valid_until:null};
+      validUntil:risk.active?(hasPublicationPolicy(product)?product.valid_until:active.find(g=>g.level===risk.active&&g.reason===risk.reason)?.entries[0]?.valid_until):null};
   }
   function riskSource(e,registry){
     if(!e||typeof e!=='object')return '';
@@ -105,6 +123,11 @@
     else if(r.valid_until)notes.push('Última validade: '+date(r.valid_until));
     return notes.join(' · ');
   }
+  function sourceLimitations(data){
+    const labels={open_meteo:'Open-Meteo',cemaden_rain:'Cemaden chuva',cemaden_sensors:'Cemaden sensores',campus_ifc:'IFC',inmet_notices:'INMET avisos',inmet_forecast:'INMET previsão',inmet_rain:'INMET horário',defesa_sc:'Defesa Civil SC',epagri_notices:'Epagri avisos'};
+    const status={partial:'parcial',stale:'desatualizado',unavailable:'indisponível',not_configured:'não configurado',access_restricted:'acesso restrito',unknown:'não confirmado'};
+    return [...new Set(rowsOf(data?.source_limitations).filter(r=>labels[r.id]&&status[r.status]).map(r=>labels[r.id]+' '+status[r.status]))];
+  }
   function renderRisk(target,data,now,saved,focused){
     const product=data.risk_classification,model=riskDetailModel(product,now),{risk}=model;
     const registry=rowsOf(data.station_registry);
@@ -124,6 +147,8 @@
     const information=coverageSummary(product,now,Number.isFinite(Date.parse(product.generated_at))&&now-Date.parse(product.generated_at)<=10800000);
     if(information)meta.append(element('span','',information.label));
     else if(model.requirements.length)meta.append(element('span','',model.covered+'/'+model.requirements.length+' requisitos de normalidade disponíveis'));
+    const limitations=sourceLimitations(data);
+    if(limitations.length)meta.append(element('span','','Limitações das fontes na publicação: '+limitations.join('; ')+'.'));
     const action=element('span','risk-summary-action');
     action.append(element('span','risk-closed-label','Ver detalhes'),element('span','risk-open-label','Recolher'));
     summary.append(main,meta,action);box.append(summary);
@@ -168,6 +193,7 @@
     }
     const active=disclosure('evidence','Evidências vigentes · '+model.activeCount,!!risk.active);
     evidenceList(model.active,active,true);
+    if(hasPublicationPolicy(product)&&!risk.active&&model.activeCount)body.append(element('p','risk-note','Há referências individuais ainda vigentes; elas não constituem uma nova classificação publicada.'));
     const coverage=disclosure('coverage','Cobertura para Normalidade'+(model.requirements.length?' · '+model.covered+'/'+model.requirements.length:''),!risk.active);
     coverage.append(element('p','risk-note','A ausência de uma referência não é indicação de segurança. Esta cobertura informa os requisitos de Normalidade, não a intensidade do risco.'));
     if(model.requirements.length){
@@ -278,7 +304,7 @@
       target.append(history);
     }
   }
-  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,render};
+  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,riskPublicationCurrent,hasPublicationPolicy,sourceLimitations,render};
   const target=document.getElementById('weather-synthesis-detail');
   if(target){let data=null,version=null,loading=false;
     async function load(){if(loading)return;loading=true;try{

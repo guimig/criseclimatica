@@ -21,7 +21,9 @@ from observatorio.multisource import validate_product as validate_multisource
 from observatorio.campus_station import validate_product as validate_campus
 from observatorio.system_health import validate_product as validate_system_health, MAX_BYTES as HEALTH_MAX_BYTES
 from observatorio.data_budget import report as report_data_budget
+from observatorio.forecast_comparison import validate_recovery_archive
 from observatorio.notification_context import validate_product as validate_notification_context, FILE_NAME as NOTIFICATION_FILE
+from observatorio.dashboard_distribution import validate_product as validate_dashboard_summary, FILE_NAME as SUMMARY_FILE
 from observatorio.forecast_verification import validate_product as validate_forecast_verification, MAX_BYTES as VERIFICATION_MAX_BYTES
 
 
@@ -122,6 +124,7 @@ def validate(output: Path, *, fixture: bool = False) -> None:
             or (data / 'model_forecast_history.json').stat().st_size > 5_000_000
             or overview.get('model_comparison_archive_published') is not True):
         raise ValueError('Invalid bounded multi-model forecast archive')
+    validate_recovery_archive(model_archive)
 
     stations = json.loads((data / "stations.json").read_text(encoding="utf-8"))
     alerts = json.loads((data / "alerts.json").read_text(encoding="utf-8"))
@@ -170,6 +173,7 @@ def validate(output: Path, *, fixture: bool = False) -> None:
                 raise ValueError("Bordering municipality does not belong to territorial registry")
     validate_classification(dashboard["risk_classification"])
     validate_notification_context(json.loads((data / NOTIFICATION_FILE).read_text(encoding="utf-8")), dashboard, overview, fixture=fixture)
+    validate_dashboard_summary(json.loads((data / SUMMARY_FILE).read_text(encoding="utf-8")),dashboard,overview,fixture=fixture)
     health_path = data / "system_health.json"
     if overview.get("system_health_published") is not True or health_path.stat().st_size > HEALTH_MAX_BYTES:
         raise ValueError("Missing or oversized system health diagnostic")

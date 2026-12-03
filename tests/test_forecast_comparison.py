@@ -106,7 +106,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(request.call_count,2)
         request.reset_mock();collect(LOCATION,STAMP,fixture=True);request.assert_not_called()
 
-    def test_archive_capped_at_24_publications_and_48_forecast_hours(self):
+    def test_archive_bounded_by_time_buckets_and_48_forecast_hours(self):
         c=summarize(detail(),[source()],{},STAMP)
         archive=merge_archive(None,c)
         from datetime import timedelta
@@ -114,9 +114,27 @@ class ComparisonTests(unittest.TestCase):
         base=datetime.fromisoformat(STAMP.replace("Z","+00:00"))
         for i in range(30):
             archive=merge_archive(archive,{**c,"generated_at":iso(base+timedelta(minutes=30*(i+1)))})
-        self.assertEqual(len(archive["publications"]),24)
-        self.assertEqual(archive["retention_days"],2)
+        self.assertEqual(len(archive['publications']),19)
+        self.assertEqual(archive['retention_hours'],9)
+        self.assertEqual(archive['retention_coverage']['span_minutes'],540)
         self.assertTrue(all(len(r["hourly"])<=49 for p in archive["publications"] for r in p["records"]))
+
+    def test_burst_does_not_evict_eight_hour_contingency(self):
+        from datetime import timedelta
+        from observatorio.analysis import iso
+        from observatorio.forecast_comparison import MAX_RECOVERY_PUBLICATIONS, validate_recovery_archive
+        base=datetime.fromisoformat(STAMP.replace('Z','+00:00'))
+        c=summarize(detail(),[source()],{},STAMP)
+        archive=merge_archive(None,c)
+        for minutes in list(range(30,481,30))+list(range(481,510)):
+            stamp=iso(base+timedelta(minutes=minutes))
+            archive=merge_archive(archive,{**c,'generated_at':stamp,'records':[]})
+        self.assertLessEqual(len(archive['publications']),MAX_RECOVERY_PUBLICATIONS)
+        self.assertGreaterEqual(archive['retention_coverage']['span_minutes'],480)
+        self.assertEqual(archive['publications'][0]['saved_at'],STAMP)
+        validate_recovery_archive(archive)
+        archive['retention_coverage']['span_minutes']=0
+        with self.assertRaises(ValueError):validate_recovery_archive(archive)
 
     def test_archive_idempotent_current_forecast_hour_and_fail_closed(self):
         c=summarize(detail(),[source()],{},STAMP)
