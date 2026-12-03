@@ -43,6 +43,7 @@ jobs:
       - name: Test browser reliability without network
         run: |
           node tests/web_reliability.cjs
+          node tests/detail_topic_loading.cjs
           node tests/dashboard_behavior.cjs
           node tests/chart_utils.cjs
           node tests/explore_navigation.cjs

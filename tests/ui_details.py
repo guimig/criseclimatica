@@ -79,6 +79,7 @@ def main():
                 route.fulfill(content_type='application/json',body=json.dumps(data.get('data/'+name,{})))
             context.route('**/data/**',route_data)
             page=context.new_page();errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+            page.clock.install(time=now)
             try:
                 page.goto(url+'dados.html#cemaden-title')
                 page.locator('#cemaden-data .rain-station').first.wait_for()

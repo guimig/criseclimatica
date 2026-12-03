@@ -3,25 +3,25 @@
 const state = { analysis: null, alignment: null, coverage: null, bootId: 0, overview: null, detail: null, stations: null, history: null, alerts: null, observations: null, rain: null, nasa: null, cemaden: null, cemadenSensors: null, cptec: null, defesa: null, archive: null, noticeArchive: null, epagriGeo: null, epagriNotices: null, epagriBulletins: null, regionalQuality: null, slug: null, metric: 'temperature_c', requestId: 0 };
 // Dependencies of the existing renderers, not new meteorological sources.
 const sourceContracts={
-  analysis:['analysis','meteorological_evidence_and_advisory_not_institutional_decision'],
-  alignment:['territorial_alignment','territorial_source_alignment_not_model_validation'],
-  coverage:['coverage','local_source_coverage_not_municipal_weather_measurement'],
-  stations:['stations','station_catalog_metadata_not_measurements'],
-  history:['history','daily_last_model_publication_not_station_observation'],
-  alerts:['alerts','inmet_official_notices_by_municipality'],
-  observations:['observations','aerodrome_metar_observations_not_municipal_measurements'],
-  rain:['rain_gauges','inmet_automatic_station_hourly_observed_rain_unvalidated'],
-  nasa:['nasa_power','nasa_power_daily_gridded_estimate_not_station_observation'],
-  cemaden:['cemaden','cemaden_recent_observed_station_rainfall_raw'],
-  cemadenSensors:['cemaden_sensors','cemaden_recent_instrumental_sensor_readings_not_model_forecast'],
-  cptec:['cptec','cptec_inpe_daily_forecast_nearest_locality_not_station_measurements'],
-  defesa:['defesa_civil_sc','defesa_civil_sc_publications_not_verified_active_alerts'],
-  archive:['inmet_archive','inmet_annual_zip_delayed_station_measurements_not_real_time'],
-  noticeArchive:['notice_history','archive_of_inmet_notices_not_confirmed_weather_events'],
-  epagriGeo:['epagri_geo','epagri_arcgis_station_registry_not_live_measurements'],
-  epagriNotices:['epagri_notices','epagri_ciram_official_advisories_not_civil_defense_alerts'],
-  epagriBulletins:['epagri_bulletins','epagri_ciram_editorial_forecast_bulletins_not_emergency_alerts'],
-  regionalQuality:['regional_quality','regional_gauge_coverage_and_spatial_model_context_not_live_alert']
+  analysis:['./data/analysis.json','meteorological_evidence_and_advisory_not_institutional_decision'],
+  alignment:['./data/territorial_alignment.json','territorial_source_alignment_not_model_validation'],
+  coverage:['./data/coverage.json','local_source_coverage_not_municipal_weather_measurement'],
+  stations:['./data/stations.json','station_catalog_metadata_not_measurements'],
+  history:['./data/history.json','daily_last_model_publication_not_station_observation'],
+  alerts:['./data/alerts.json','inmet_official_notices_by_municipality'],
+  observations:['./data/observations.json','aerodrome_metar_observations_not_municipal_measurements'],
+  rain:['./data/rain_gauges.json','inmet_automatic_station_hourly_observed_rain_unvalidated'],
+  nasa:['./data/nasa_power.json','nasa_power_daily_gridded_estimate_not_station_observation'],
+  cemaden:['./data/cemaden.json','cemaden_recent_observed_station_rainfall_raw'],
+  cemadenSensors:['./data/cemaden_sensors.json','cemaden_recent_instrumental_sensor_readings_not_model_forecast'],
+  cptec:['./data/cptec.json','cptec_inpe_daily_forecast_nearest_locality_not_station_measurements'],
+  defesa:['./data/defesa_civil_sc.json','defesa_civil_sc_publications_not_verified_active_alerts'],
+  archive:['./data/inmet_archive.json','inmet_annual_zip_delayed_station_measurements_not_real_time'],
+  noticeArchive:['./data/notice_history.json','archive_of_inmet_notices_not_confirmed_weather_events'],
+  epagriGeo:['./data/epagri_geo.json','epagri_arcgis_station_registry_not_live_measurements'],
+  epagriNotices:['./data/epagri_notices.json','epagri_ciram_official_advisories_not_civil_defense_alerts'],
+  epagriBulletins:['./data/epagri_bulletins.json','epagri_ciram_editorial_forecast_bulletins_not_emergency_alerts'],
+  regionalQuality:['./data/regional_quality.json','regional_gauge_coverage_and_spatial_model_context_not_live_alert']
 };
 const sourceFields=Object.keys(sourceContracts);
 const topicFields={
@@ -151,7 +151,7 @@ function readTopicSource(field,overview){
   // Deduplicate concurrent requests only for the identical manifest contract.
   const key=JSON.stringify([overview.generated_at,overview.publication_at,field]);
   if(state.sourceReads.has(key))return state.sourceReads.get(key);
-  const task=readSource('./data/'+sourceContracts[field][0]+'.json',overview)
+  const task=readSource(sourceContracts[field][0],overview)
     .then(data=>validSource(field,data,overview)?data:null).catch(()=>null)
     .finally(()=>{if(state.sourceReads.get(key)===task)state.sourceReads.delete(key);});
   state.sourceReads.set(key,task);return task;
@@ -1063,7 +1063,7 @@ async function selectLocation(slug,{reuseDetail=false,topic=activeTopic()}={}) {
   const reusable=previousDetail&&(!place.collected_at||previousDetail.collected_at===place.collected_at);
   if(reusable&&(!needsMunicipalDetail(topic)||(reuseDetail&&!previousRetry)))state.detail=previousDetail;
   renderTopic(topic);
-  if(!needsMunicipalDetail(topic))return;
+  if(!needsMunicipalDetail(topic)){state.detailRetry=previousRetry;return;}
   if(state.detail&&reuseDetail&&!previousRetry){renderDetail();return;}
   clearDetails();
   if(place.status!=='available')return;
@@ -1165,8 +1165,8 @@ function refreshAges() {
 const publicationRefresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({
   getVersion:()=>state.overview?.generated_at,readLatest:()=>readJson('./data/latest.json'),
   needsReload:()=>state.incompletePublication||(needsMunicipalDetail()&&state.detailRetry),
-  reload:latest=>state.topicLoading?false:boot({manifest:latest}),
-  isVisible:()=>!document.hidden,onError:()=>{state.manifestFailed=true;state.incompletePublication=true;setStatus('Falha ao consultar novas publicações; nova tentativa automática.', 'warning');}}):null;
+  reload:latest=>state.topicLoading?true:boot({manifest:latest}),
+  isVisible:()=>!document.hidden&&!state.topicLoading,onError:()=>{state.manifestFailed=true;state.incompletePublication=true;setStatus('Falha ao consultar novas publicações; nova tentativa automática.', 'warning');}}):null;
 setInterval(()=>{refreshAges();publicationRefresh?.check();}, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden){refreshAges();publicationRefresh?.check();} });
 if(typeof window!=='undefined')window.addEventListener('online',()=>publicationRefresh?.check());
