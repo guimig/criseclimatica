@@ -13,7 +13,7 @@
 | Quais provedores estão implementados e o que cada um pode demonstrar? | [Inventário de fontes](FONTES.md) |
 | Como é calculado o nível consultivo vigente? | [Algoritmo e pontos de auditoria](ALGORITMO_CLASSIFICACAO_NIVEIS.md) e [classificação consultiva v4](CLASSIFICACAO_CONSULTIVA.md) |
 | Como funciona o aproveitamento cruzado de fontes? | [Aproveitamento das fontes](APROVEITAMENTO_DAS_FONTES.md) e [interpretação multifontes](INTERPRETACAO_MULTIFONTES.md) |
-| O que está pronto, pendente ou condicionado a acesso externo? | [Roadmap](ROADMAP.md) e [plano diretor de dezembro de 2026](PLANO_DIRETOR_2026_12.md) |
+| O que está pronto, pendente ou condicionado a acesso externo? | [Roadmap](ROADMAP.md), [plano diretor original de dezembro de 2026](PLANO_DIRETOR_2026_12.md) e [Plano Diretor V2 — aceite e pendências](PLANO_DIRETOR_V2_2026_12.md) |
 | Quais escolhas arquiteturais precisam ser preservadas? | [Decisões](DECISOES.md) |
 
 ## Documentação de operação especializada
