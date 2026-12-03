@@ -19,3 +19,22 @@ Critérios: identidade íntegra, zero ausência como zero, zero flags desconheci
 
 A01: PR #87 integrado em 87a4432; CI 46930218354, 514 testes; #88 CI 46928982040, 514 testes; Telegram #11 CI 46928921532, 70 testes. Integrar consumidor somente depois de validar contexto público do produtor. Publicação 46930588727 anterior a #87: 43 JSON, 7.372.492 bytes, 12/20 localidades Open-Meteo, 9 capturas e 54 grupos, sem pares suficientes. Auditoria dos três produtos aprovada. 
 A02: ver [nota](A02_QUALIDADE_INSTRUMENTAL_2026_12_02.md). 
+
+## Atualização consolidada em 03/12/2026 — 12h07 BRT
+
+Preservada a tabela inicial acima como registro do planejamento original; o quadro abaixo é o estado de execução, com links de evidência. O [checkpoint #91](https://github.com/guimig/criseclimatica/issues/91) contém o diário detalhado de commits, testes, publicações e bloqueios.
+
+| Ciclo | Situação comprovada / pendência |
+|---|---|
+| A01 | Encerrado: tentativa única histórica CEMADEN sem CSV válido/pares elegíveis, mecanismo removido (#98); Telegram compacto em operação (#11/#12). [Nota](A01_ENCERRAMENTO_SONDAGEM_2026_12_03.md). |
+| A02 | Integrado #89; qualidade por variável e veto a BME desconhecido/rejeitado; não implica calibração. |
+| A03 | Observatório #90 e Telegram #12 publicados/homologados em operação ordinária; relógios e política de risco consultivo preservados. |
+| A04 | Ainda imaturo na geração 12h07: 36 capturas, 54 grupos, 216 sampled/pending, nenhum matched/missing. Primeiro alvo 15h BRT, maturação após 17h BRT. Não afrouxar pareamento. |
+| A05 | Dependência instrumental e de provedores. #86: 8/8 variáveis recentes, flag de calibração BME ausente, chuva 24h incompleta (1.285/1.440 min validados em 12h07); Defesa Civil SC indisponível, INMET chuva não configurado. |
+| A06 | Aceite técnico concluído #97, #99–#104; 80,47% redução essencial, 50,86% home com gráficos, 85,54% Visão geral, sobre JSON da mesma geração. [Nota e evidências](A06_DISTRIBUICAO_DADOS_2026_12_02.md). Benchmark HTTP/latência não realizado. |
+| A07 | #92 retenção de contingência publicada; #105 retenção por finalidade de bins IFC integrada em ded1830, CI de PR 47134726107 (536 testes Python e equivalência de gráficos), publicação 47135083355 ainda pendente nesta fotografia. Retenção de screenshots por categoria em homologação. [Nota](A07_RETENCAO_CONTINGENCIA_2026_12_02.md). |
+| A08 | #93 publicado e auditado; 3/3 slots fechados desde início da nova cadência na geração 12h07; não representa uptime. |
+| A09 | #96 publicado e aprovado em CI/UX, regressões testadas nos ciclos A06. |
+| A10 | Expansão não autorizada automaticamente: depende de benefício e comparabilidade; não criar nova base ou fonte sem evidência. |
+
+Meta Telegram >90% atingida por comparação de payloads reais (1.761.752 B legado integral+episódios vs 49.699 B contexto+manifesto+episódios, ~97,18% de redução antes de compressão HTTP). A06 essencial >70% atingida. Sem confirmação de qualidade física, pareamento ainda sem amostra madura e limitação de benchmark externo, não afirmar aceite instrumental, superioridade de modelos ou confiabilidade meteorológica universal. Próximo: homologar A07b e política dos artefatos, continuar A04 após maturação em coleta ordinária e A05 com responsáveis, A10 conforme evidência. Preservar regras, pesos, fontes, cron, segredos e destinatários. Não repetir sondagem histórica já encerrada.

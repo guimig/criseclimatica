@@ -51,4 +51,6 @@ jobs:
           name: dashboard-ux-screenshots
           path: ui-artifacts/*.png
           if-no-files-found: ignore
-          retention-days: 7
+          # Routine successful PR screenshots are temporary evidence. Keep
+          # failed runs and deliberately requested visual audits for 7 days.
+          retention-days: ${{ (github.event_name == 'workflow_dispatch' || job.status != 'success') && 7 || 3 }}
