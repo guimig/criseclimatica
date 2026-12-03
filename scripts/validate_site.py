@@ -17,7 +17,7 @@ from observatorio.bordering_notices import KIND as BORDERING_KIND, load_borderin
 from observatorio.notice_time import moment
 from observatorio.risk_classification import validate_product as validate_classification
 from observatorio.defesa_civil_sc import event_window as defesa_event_window
-from observatorio.multisource import validate_product as validate_multisource
+from observatorio.multisource import validate_product as validate_multisource, validate_history_retention
 from observatorio.campus_station import validate_product as validate_campus
 from observatorio.system_health import validate_product as validate_system_health, MAX_BYTES as HEALTH_MAX_BYTES
 from observatorio.data_budget import report as report_data_budget
@@ -189,6 +189,7 @@ def validate(output: Path, *, fixture: bool = False) -> None:
             or len(multisource_history.get("records", [])) > 6000
             or overview.get("multisource_history_published") is not True):
         raise ValueError("Invalid normalized observation history")
+    validate_history_retention(multisource_history, overview["generated_at"])
     verification_path = data / "forecast_verification.json"
     if overview.get("forecast_verification_published") is not True or verification_path.stat().st_size > VERIFICATION_MAX_BYTES:
         raise ValueError("Missing or oversized forecast verification")

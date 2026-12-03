@@ -63,8 +63,8 @@ A relação vem das chamadas `publish_json(...)` no final de `scripts/build_site
 | `history.json` | `merge_daily_publications(..., keep_days=45)`, no máximo um snapshot de modelo por município/dia; valida até 12.000 registros anteriores |
 | `notice_history.json` | `KEEP_DAYS=60`, `MAX_RECORDS=2000` |
 | `observation_history.json` | `RETENTION_DAYS=7`, `MAX_HISTORY=6000` |
-| `multisource_history.json` | Evidências de até sete dias e 6.000 registros; avaliações completas limitadas a 48 (até 24 horas), conforme método multifontes |
-| `model_forecast_history.json` | Até 24 publicações arquivadas e tamanho validado de até 5 MB; a disponibilidade histórica não prolonga o prazo de uma previsão recuperada |
+| `multisource_history.json` | Evidências de até sete dias e 6.000 registros; bins operacionais IFC do contador diário MAX de cinco minutos por até 26 horas, ledger de conflitos por sete dias; avaliações completas limitadas a 48 (até 24 horas), conforme método multifontes |
+| `model_forecast_history.json` | Últimas 9 horas, até 38 publicações (mais recente e melhor cobertura operacional por bloco de 30 min) e até 5 MB; a disponibilidade histórica não prolonga o prazo de uma previsão recuperada |
 | `assessment_history.json` | Até 90 dias, 3.000 episódios e 500 avisos; estados amostrados, não duração comprovada |
 | `forecast_snapshot.json` | Estado de comparação anterior, até 49 registros horários por município e tamanho de até 1 MB |
 
@@ -94,6 +94,6 @@ Detalhamento normativo/metodológico: [classificação v4](CLASSIFICACAO_CONSULT
 - `history.json`: 45 dias de estimativas históricas de publicações do modelo, não observações.
 - `notice_history.json`: 60 dias de arquivo INMET, preservando avisos cujo prazo oficial ainda esteja vigente, independentemente de sua idade.
 - `assessment_history.json`: 90 dias de episódios e avisos Epagri/Ciram; manter avisos ainda válidos.
-- `model_forecast_history.json`: até 24 rodadas de modelos anteriores, com no máximo 48 horas futuras por rodada; preserva a comparação e o fallback recente sem se confundir com a previsão corrente de 10 dias.
-- `multisource_history.json`: observações distintas até sete dias, no máximo 6.000 registros e as últimas 48 avaliações completas em até 24 horas. Contadores da estação IFC são agrupados em intervalos UTC fixos de cinco minutos; divergências no mesmo intervalo são marcadas como conflito e não viram medição válida.
+- `model_forecast_history.json`: últimas 9 horas, até 38 rodadas selecionadas por blocos de 30 minutos, com no máximo 48 horas futuras por rodada; preserva a comparação e o fallback recente sem se confundir com a previsão corrente de 10 dias.
+- `multisource_history.json`: observações distintas até sete dias, no máximo 6.000 registros e as últimas 48 avaliações completas em até 24 horas. Contadores operacionais IFC são agrupados em intervalos UTC fixos de cinco minutos e os bins MAX são retidos por até 26 horas; divergências no mesmo intervalo são marcadas como conflito e não viram medição válida (ledger de sete dias preservado). O campo retention explicita a janela real e a ocupação; ausência de registros não significa ausência de chuva.
 - As URLs e estruturas existentes dos produtos foram mantidas; redução de retenção não implica apagar histórico Git ou criar banco de dados.

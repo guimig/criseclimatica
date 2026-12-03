@@ -25,6 +25,9 @@ CAMPUS_FIELDS = {'temperature': ('temperature_c', '°C', -50, 65),
                  'rain_intensity': ('rain_intensity_mmh', 'mm/h', 0, 2000)}
 LIFETIME = {'rain_1h_mm': 1, 'rain_24h_mm': 6}
 MAX_HISTORY = 6000
+# Fine legacy daily-counter bins support only the current rolling 1/24 h
+# fallback. 26 h covers 24 h + 1.5 h maximum endpoint age + bin margin.
+COUNTER_HISTORY_HOURS = 26
 MAX_FULL_ASSESSMENTS = 48
 FULL_ASSESSMENT_HOURS = 24
 TZ = ZoneInfo('America/Sao_Paulo')
@@ -80,6 +83,41 @@ def local_observations(primary, campus, sensors, stamp):
     return rows, rejected
 
 
+def _fine_daily_counter(row):
+    return (row.get('source') == 'ifc' and row.get('station') == 'ifc-araquari'
+            and row.get('variable') == 'rain_daily_mm' and row.get('method') == 'five_minute_counter_max')
+
+
+def retention_summary(records):
+    counters = [r for r in records if _fine_daily_counter(r)]
+    def span(rows):
+        times = [moment(r.get('end_at')) for r in rows]
+        if any(t is None for t in times):
+            raise ValueError('Invalid retention clock')
+        return {'records': len(rows), 'first_at': iso(min(times)) if times else None,
+                'last_at': iso(max(times)) if times else None}
+    return {'version': 1, 'maximum_records': MAX_HISTORY, 'other_retention_days': 7,
+            'fine_daily_counter_retention_hours': COUNTER_HISTORY_HOURS,
+            'at_capacity': len(records) == MAX_HISTORY,
+            'all': span(records), 'fine_daily_counter': span(counters),
+            'other': span([r for r in records if not _fine_daily_counter(r)])}
+
+
+def validate_history_retention(history, stamp):
+    records = history.get('records')
+    now = moment(stamp)
+    if (not now or history.get('retention_days') != 7 or not isinstance(records, list)
+            or len(records) > MAX_HISTORY or any(not isinstance(r, dict) for r in records)):
+        raise ValueError('Invalid multisource retention')
+    for row in records:
+        t = moment(row.get('end_at'))
+        cutoff = now - (timedelta(hours=COUNTER_HISTORY_HOURS) if _fine_daily_counter(row) else timedelta(days=7))
+        if not t or not cutoff <= t <= now:
+            raise ValueError('Multisource record exceeds its retention window')
+    if history.get('retention') != retention_summary(records):
+        raise ValueError('Invalid multisource retention summary')
+
+
 def merge_history(previous, observations, campus, stamp):
     now = moment(stamp)
     if previous is not None and (previous.get('kind') != HISTORY_KIND or previous.get('schema_version') != 1
@@ -103,6 +141,11 @@ def merge_history(previous, observations, campus, stamp):
             t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
             r = {**r, 'start_at': iso(t), 'end_at': iso(t),
                  'valid_until': iso(t+timedelta(hours=1.5))}
+        # Prune only operational counter bins, after normalizing the clock.
+        # Keep the independent seven-day conflict ledger for instrumental
+        # history vetoes, even when a counter sample itself has expired.
+        if _fine_daily_counter(r) and t < now-timedelta(hours=COUNTER_HISTORY_HOURS):
+            continue
         if r.get('source')=='ifc' and r['variable'] in THERMO_VARIABLES:
             r={**r,'instrument_quality':quality(r,r['variable'])}
             if r['instrument_quality']=='rejected':
@@ -127,6 +170,7 @@ def merge_history(previous, observations, campus, stamp):
     assessments = assessments[-MAX_FULL_ASSESSMENTS:]
     return {'schema_version': 1, 'kind': HISTORY_KIND, 'generated_at': stamp, 'retention_days': 7,
             'method_version': VERSION, 'records': records, 'assessments': assessments,
+            'retention': retention_summary(records),
             'conflicts': [dict(zip(('station', 'variable', 'end_at', 'method'), k)) for k in sorted(conflicts)[-MAX_HISTORY:]]}
 
 
