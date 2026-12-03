@@ -12,3 +12,7 @@ Novo dashboard_summary.json é uma projeção exata do dashboard sem três séri
 3. Preferir observation_history.json e campus_station.json já existentes, e um recorte exclusivamente necessário das referências IFC antigas; evitar publicar outro arquivo de histórico integral. Validar igualdade de séries para 24/72/168/240 h, chuva e vento/temperatura, mesmos tooltips e filtros. Manter painel completo disponível até migração de consumidores; avaliar remoção de duplicação apenas depois.
 4. Reorganizar Dados e fontes por aba ativa, cache por identidade, sem recarregar produtos iguais; medir primeiro conteúdo, bytes, requests, desktop/mobile, offline e cache misturado. 
 Rollback: revert produtor antes da migração, ou consumidor primeiro após migração. Não alterar cron, risco, pesos, fontes ou retenção.
+
+## A06.1 — leitor compacto da síntese detalhada
+
+A síntese em Dados e fontes não utiliza as três séries omitidas; a primeira migração limita-se a este componente. Após ler o manifesto, consulta o resumo quando a flag e identidade estão presentes. Verifica versão, tipo, identidade, origem, ausência declarada das séries e identidade da classificação; se a projeção falhar, tenta o dashboard integral da mesma geração. Não hidrata séries, não substitui classificação, não apaga a última leitura válida. Os gráficos da página inicial continuam no produto integral. Testes de contrato e navegador; medir bytes e confirmar produção antes de migrar gráficos. Revert deste PR restaura o leitor integral sem modificar o produtor.
