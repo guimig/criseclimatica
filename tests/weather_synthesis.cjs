@@ -187,3 +187,42 @@ console.log('Nominal cadence shows closed slots only, rejects corrupt counts, an
   await cachedScenario(newManifest,newSummary,full,{...cached,force:true},newSummary,paths.slice(0,2));
   console.log('Compact detail reader: manifest, exact omitted series, fixture rejection, same-generation fallback, generation cache, forced refresh and rollback passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+
+// Operational products: generation-scoped reuse and fail-closed transport.
+(async()=>{
+  const {createOperationalReader}=window.OperationalData;
+  const flag='system_health_published',kind=diagnostic.kind;
+  let clock=now,latest={...manifest,[flag]:true},payload=diagnostic,reads=0;
+  const reader=createOperationalReader({flag,kind,type:'health',now:()=>clock,
+    readLatest:async()=>{if(latest instanceof Error)throw latest;return latest;},
+    readProduct:async()=>{reads++;if(payload instanceof Error)throw payload;return payload;}});
+  let r=await reader.load();assert.equal(r.status,'ready');assert.equal(r.data,diagnostic);assert.equal(reads,1);
+  r=await reader.load();assert.equal(r.data,diagnostic);assert.equal(reads,1);
+  r=await reader.load(true);assert.equal(r.status,'ready');assert.equal(reads,2);
+  latest=new Error('offline');r=await reader.load();assert.equal(r.status,'preserved');assert.equal(r.data,diagnostic);assert.equal(reads,2);
+  latest={...manifest,[flag]:true};r=await reader.load();assert.equal(r.status,'ready');assert.equal(reads,3);
+  const stamp2=new Date(now+60000).toISOString();
+  latest={...manifest,[flag]:true,generated_at:stamp2,publication_at:stamp2};
+  r=await reader.load();assert.equal(r.status,'preserved');assert.equal(r.version,stamp2);assert.equal(r.data,diagnostic);assert.equal(reads,4);
+  latest={...manifest,[flag]:true};r=await reader.load();assert.equal(r.status,'preserved');assert.equal(r.version,stamp2);assert.equal(reads,4);
+  latest={...manifest,[flag]:true,generated_at:stamp2,publication_at:stamp2};
+  payload={...diagnostic,generated_at:stamp2,publication_at:stamp2,sources:[]};
+  r=await reader.load();assert.equal(r.status,'preserved');assert.equal(r.data,diagnostic);assert.equal(reads,5);
+  payload={...diagnostic,generated_at:stamp2,publication_at:stamp2};
+  r=await reader.load();assert.equal(r.status,'ready');assert.equal(r.data,payload);assert.equal(reads,6);
+  clock+=4*3600000;r=await reader.load();assert.equal(r.data,payload);assert.equal(reads,6);
+  latest={...latest,[flag]:false};r=await reader.load();assert.equal(r.status,'absent');assert.equal(r.data,null);assert.equal(reads,6);
+  latest={...manifest,[flag]:true};r=await reader.load();assert.equal(r.status,'unavailable');assert.equal(r.data,null);assert.equal(r.version,stamp2);assert.equal(reads,6);
+  latest={...manifest,[flag]:true,generated_at:stamp2,publication_at:stamp2};
+  r=await reader.load();assert.equal(r.status,'ready');assert.equal(r.data,payload);assert.equal(reads,7);
+  const vf='forecast_verification_published',vk='araquari_sampled_forecast_observation_verification';
+  let vp={...manifest,...evaluation,kind:vk},vr=0;
+  const vreader=createOperationalReader({flag:vf,kind:vk,type:'verification',now:()=>now,
+    readLatest:async()=>({...manifest,[vf]:true}),readProduct:async()=>{vr++;return vp;}});
+  assert.equal((await vreader.load()).status,'ready');assert.equal(vr,1);
+  vp={...vp,metrics:[{...vp.metrics[0],mae:0}]};
+  assert.equal((await vreader.load(true)).status,'preserved');assert.equal(vr,2);
+  assert.equal((await vreader.load()).status,'preserved');assert.equal(vr,3);
+  console.log('Operational generation cache: validated reuse, force, failures, recovery, malformed products, stale edge, explicit absence, verification metrics passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -60,7 +60,7 @@
   }
   function render(host,data,type){
     host.replaceChildren();
-    host.append(el('p','Publicação: '+date(data.generated_at)+'. '+(Date.now()-Date.parse(data.generated_at)>10800000?'Dados desatualizados. ':'')));
+    host.append(el('p',publicationText(data)));
     if(type==='health'){
       const rows=healthRows(data);if(!rows)throw Error('contrato');
       if(data.history_status==='previous_unavailable')host.append(el('p','Histórico operacional anterior indisponível; continuidade interrompida.'));
@@ -89,34 +89,66 @@
     const read=()=>json('./data/latest.json');
     return typeof PublicationRefresh!=='undefined'&&typeof PublicationRefresh.shareLatest==='function'?PublicationRefresh.shareLatest(read):read();
   }
+  // Each disclosure retains only its last validated product in memory.
+  // A newer manifest is a high-water mark even when its product is absent
+  // or malformed; a stale CDN edge must never resurrect an older product.
+  function createOperationalReader({flag,kind,type,readLatest,readProduct,now=()=>Date.now()}){
+    let version=null,cached=null,failed=false;
+    const result=(status,data=cached)=>({status,data,version});
+    async function load(force=false){
+      try{
+        const manifest=await readLatest(),clock=now();
+        if(!manifest||manifest.fixture_mode||manifest.schema_version!==1||!validClock(manifest.generated_at)||Date.parse(manifest.generated_at)>clock+600000||manifest.publication_at!==manifest.generated_at)throw Error('manifest');
+        if(version&&Date.parse(manifest.generated_at)<Date.parse(version))throw Error('publicação anterior');
+        version=manifest.generated_at;
+        if(manifest[flag]!==true){cached=null;failed=false;return result('absent');}
+        if(!force&&!failed&&matches(cached,manifest,kind,clock))return result('ready');
+        const data=await readProduct();
+        if(!matches(data,manifest,kind,now())||!(type==='health'?healthRows(data):verificationRows(data)))throw Error('contrato');
+        cached=data;failed=false;return result('ready');
+      }catch{failed=true;return result(cached?'preserved':'unavailable');}
+    }
+    return {load};
+  }
+  function publicationText(data){return 'Publicação: '+date(data.generated_at)+'. '+(Date.now()-Date.parse(data.generated_at)>10800000?'Dados desatualizados. ':'');}
   function attach(panelId,hostId,flag,path,kind,type){
     const panel=document.getElementById(panelId),host=document.getElementById(hostId);if(!panel||!host)return;
-    let loading=false,version=null;
-    async function load(){
+    let loading=false,rendered=null,note=null;
+    const reader=createOperationalReader({flag,kind,type,readLatest,readProduct:()=>json(path)});
+    async function load(force=false){
       if(loading||!panel.open||document.hidden||panel.closest('[hidden]'))return;loading=true;
       try{
-        const manifest=await readLatest();
-        if(!manifest||manifest.fixture_mode||manifest.schema_version!==1||!validClock(manifest.generated_at)||Date.parse(manifest.generated_at)>Date.now()+600000||manifest.publication_at!==manifest.generated_at)throw Error('manifest');
-        if(manifest[flag]!==true){version=null;host.replaceChildren(el('p','Produto ainda não publicado nesta versão.'));return;}
-        if(version&&Date.parse(manifest.generated_at)<Date.parse(version))throw Error('publicação anterior');
-        // Re-render same-version data when opened again so the age label updates.
-        const data=await json(path);
-        if(!matches(data,manifest,kind))throw Error('publicação');
-        render(host,data,type);version=data.generated_at;
-      }catch{host.replaceChildren(el('p','Não foi possível consultar um produto coerente com a publicação. Nova tentativa automática.'));version=null;}
-      finally{loading=false;}
+        const result=await reader.load(force);
+        if(!result.data){
+          rendered=null;note=null;
+          host.replaceChildren(el('p',result.status==='absent'?'Produto ainda não publicado nesta versão.':'Não foi possível consultar um produto coerente com a publicação. Nova tentativa automática.'));
+          return;
+        }
+        // Reusing the same validated data should not replace the focusable
+        // table, reset its scroll position, or freeze its age label.
+        if(rendered!==result.data){
+          render(host,result.data,type);rendered=result.data;
+          note=el('p');note.setAttribute('role','status');note.hidden=true;
+          host.insertBefore(note,host.children[1]||null);
+        }
+        const heading=publicationText(result.data);
+        if(host.firstElementChild.textContent!==heading)host.firstElementChild.textContent=heading;
+        const message=result.status==='preserved'?'Falha ao consultar a atualização. Último produto verificado preservado; os dados referem-se somente à publicação indicada, não à situação atual. Nova tentativa automática.':'';
+        if(note.textContent!==message)note.textContent=message;
+        note.hidden=!message;
+      }finally{loading=false;}
     }
     panel.addEventListener('toggle',()=>{if(panel.open)load();});
-    document.getElementById('reload')?.addEventListener('click',load);
-    setInterval(load,60000);
-    document.addEventListener('visibilitychange',load);
-    document.addEventListener('observatorysectionchange',load);
-    window.addEventListener('online',load);
+    document.getElementById('reload')?.addEventListener('click',()=>load(true));
+    setInterval(()=>load(),60000);
+    document.addEventListener('visibilitychange',()=>load());
+    document.addEventListener('observatorysectionchange',()=>load());
+    window.addEventListener('online',()=>load(true));
     // The hash handler can already have opened an ancestor disclosure before
     // this module is attached. The same visibility/expanded guard applies.
     if(panel.open)load();
   }
-  window.OperationalData={matches,healthRows,verificationRows,cadenceSummary};
+  window.OperationalData={matches,healthRows,verificationRows,cadenceSummary,createOperationalReader};
   attach('operational-health-panel','operational-health-data','system_health_published','./data/system_health.json','araquari_system_health_not_meteorological_risk','health');
   attach('verification-panel','verification-data','forecast_verification_published','./data/forecast_verification.json','araquari_sampled_forecast_observation_verification','verification');
 })();
