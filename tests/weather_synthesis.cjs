@@ -104,6 +104,14 @@ const sameLevelSnapshot={...snapshot,evidence_selection:'highest_level_then_effe
 assert.equal(riskLevel(sameLevelSnapshot,now+60000).active,'amarelo');
 assert.equal(riskLevel(sameLevelSnapshot,now+60000).reason,longYellow.reason);
 assert.equal(riskDetailModel(sameLevelSnapshot,now+60000).validUntil,longYellow.valid_until);
+const {riskPublicationDeadline}=window.WeatherSynthesis;
+assert.equal(riskPublicationDeadline(sameLevelSnapshot,now+60000),new Date(now+7200000).toISOString());
+assert.equal(riskPublicationDeadline(snapshot,now),orange.valid_until);
+assert.equal(riskPublicationDeadline(snapshot,now+60000),null);
+assert.equal(riskPublicationDeadline(sameLevelSnapshot,now+7200001),null);
+assert.equal(riskPublicationDeadline({...sameLevelSnapshot,publication_policy:null},now),null);
+assert.equal(riskPublicationDeadline(product,now),null);
+assert.equal(sameLevelSnapshot.valid_until,longYellow.valid_until);
 assert.equal(riskLevel(sameLevelSnapshot,now+7200001).active,null);
 const selectedShort={...sameLevelSnapshot,reason:shortYellow.reason,valid_until:shortYellow.valid_until};
 assert.equal(riskLevel(selectedShort,now+60000).active,null);
