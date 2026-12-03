@@ -11,6 +11,7 @@
     for(const tab of tabs){const active=tab.dataset.exploreTab===name;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;if(active&&focus)tab.focus();}
     if(writeHash&&location.hash!=='#explore-'+name)history.pushState(null,'','#explore-'+name);
     document.documentElement.classList.add('explore-ready');
+    if(typeof CustomEvent==='function')document.dispatchEvent(new CustomEvent('observatorysectionchange',{detail:{name}}));
   }
   function fromHash(){
     let hash;try{hash=decodeURIComponent(location.hash.slice(1));}catch{hash='';}

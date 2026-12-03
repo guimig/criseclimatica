@@ -8,9 +8,9 @@
   <title>Dados meteorológicos | Tempo em Araquari</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <script src="./theme.js?v=period-20261107"></script><link rel="stylesheet" href="./style.css?v=period-20261107">
-  <script defer src="./chart-utils.js?v=hybrid-rain-20261126"></script><script defer src="./chart-interaction.js?v=tooltip-20261127"></script><script defer src="./publication-refresh.js?v=publication-recovery-20261109"></script><script defer src="./app.js?v=hybrid-rain-20261126"></script>
-<link rel="stylesheet" href="./explore.css?v=period-20261107">
-<script src="./explore.js?v=keyboard-20261202" defer></script>
+  <script defer src="./chart-utils.js?v=hybrid-rain-20261126"></script><script defer src="./chart-interaction.js?v=tooltip-20261127"></script><script defer src="./publication-refresh.js?v=publication-recovery-20261109"></script>
+<link rel="stylesheet" href="./explore.css?v=lazy-topics-independent-20261203">
+<script src="./explore.js?v=lazy-topics-20261203" defer></script><script defer src="./app.js?v=lazy-topics-20261203"></script>
 <link rel="stylesheet" href="./forecasts.css?v=inmet-forecast-20261110"><script defer src="./forecasts.js?v=hybrid-rain-20261126"></script>
 <link rel="stylesheet" href="./essential.css?v=coverage-20261202">
 <link rel="stylesheet" href="./campus-station.css?v=campus-20261109"><script defer src="./campus-station.js?v=instrument-quality-20261202"></script>
@@ -59,7 +59,7 @@
 <section id="explore-overview" role="tabpanel" aria-labelledby="tab-overview" data-explore-panel="overview" tabindex="-1"><div class="explore-heading">
 <h2>Explore as fontes por assunto</h2>
 <p>Comece pela cobertura de cada fonte ou abra a síntese que apoia o painel de Araquari.</p>
-</div>
+</div><p class="topic-load-status loading-label" role="status" aria-live="polite" hidden></p>
 <div class="explore-shortcuts" aria-label="Acessos diretos">
 <button type="button" data-open-section="observations"><strong>Ver medições →</strong><span>Chuva e sensores</span></button><button type="button" data-open-section="forecast"><strong>Consultar previsões →</strong><span>Horas, dias e boletins</span></button><button type="button" data-open-section="notices"><strong>Conferir avisos →</strong><span>Fontes oficiais</span></button>
 </div>
@@ -88,7 +88,7 @@
     </details></section><section id="explore-observations" role="tabpanel" aria-labelledby="tab-observations" data-explore-panel="observations" tabindex="-1"><div class="explore-heading">
 <h2>Medições de estações</h2>
 <p>Leituras pontuais com local, horário e intervalos identificados. São diferentes das estimativas por modelo.</p>
-</div>
+</div><p class="topic-load-status loading-label" role="status" aria-live="polite" hidden></p>
 <section id="campus-station" class="campus-station" aria-labelledby="campus-title">
 <div class="campus-heading"><h2 id="campus-title">Observações no campus</h2><a href="https://mytb.fabricadesoftware.ifc.edu.br/dashboard/421b5150-dcf9-11f1-87e4-35fbd30ce4f4?publicId=f2146870-34a4-11f0-ac33-dfcfe81f8a64" target="_blank" rel="noopener noreferrer">Estação IFC Araquari ↗</a></div>
 <p id="campus-status" role="status">Consultando a estação do campus…</p><div id="campus-values" class="campus-values"></div>
@@ -147,7 +147,7 @@
     </details></section><section id="explore-forecast" role="tabpanel" aria-labelledby="tab-forecast" data-explore-panel="forecast" tabindex="-1"><div class="explore-heading">
 <h2>Previsões para a localidade</h2>
 <p>Modelos e boletins com horizontes e fontes próprios; previsão não é confirmação de ocorrência.</p>
-</div>
+</div><p class="topic-load-status loading-label" role="status" aria-live="polite" hidden></p>
 <div class="disclaimer" role="note">
 <span class="information-icon">i</span><div>
 <strong>Dados estimados por modelo.</strong> Os indicadores de modelo abaixo e suas projeções vêm da Open-Meteo. Não são medições de estações nem alertas oficiais.</div>
@@ -252,7 +252,7 @@
     </details></section><section id="explore-notices" role="tabpanel" aria-labelledby="tab-notices" data-explore-panel="notices" tabindex="-1"><div class="explore-heading">
 <h2>Avisos e publicações oficiais</h2>
 <p>Epagri/Ciram é a referência prioritária do protocolo. Consulte abrangência e validade de cada publicação.</p>
-</div>
+</div><p class="topic-load-status loading-label" role="status" aria-live="polite" hidden></p>
 <section class="panel epagri-advisory-panel" aria-labelledby="epagri-advisory-title">
       <div class="panel-top">
 <div>
@@ -304,7 +304,7 @@
   </details></section><section id="explore-history" role="tabpanel" aria-labelledby="tab-history" data-explore-panel="history" tabindex="-1"><div class="explore-heading">
 <h2>Históricos, estimativas e redes</h2>
 <p>Escolha o produto para consultar seus dados e limites. Arquivos atrasados e cadastros não são medições atuais.</p>
-</div>
+</div><p class="topic-load-status loading-label" role="status" aria-live="polite" hidden></p>
 <details class="source-disclosure"><summary><span>INMET — chuva medida em arquivos anuais</span><small>Abrir dados e referências</small></summary><section class="panel archive-panel disclosed-panel" aria-labelledby="archive-title">
       <div class="panel-top">
 <div>
@@ -398,7 +398,7 @@
     </details></section><section id="explore-sources" role="tabpanel" aria-labelledby="tab-sources" data-explore-panel="sources" tabindex="-1"><div class="explore-heading">
 <h2>Origem e disponibilidade dos dados</h2>
 <p>Identifique serviços disponíveis, limitações e referências de atualização. Falha de consulta não significa ausência de risco.</p>
-</div>
+</div><p class="topic-load-status loading-label" role="status" aria-live="polite" hidden></p>
 <section class="panel source-health-panel" aria-labelledby="sources-title">
       <div class="panel-top">
 <div>

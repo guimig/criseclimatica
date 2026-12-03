@@ -1,8 +1,65 @@
 'use strict';
 
 const state = { analysis: null, alignment: null, coverage: null, bootId: 0, overview: null, detail: null, stations: null, history: null, alerts: null, observations: null, rain: null, nasa: null, cemaden: null, cemadenSensors: null, cptec: null, defesa: null, archive: null, noticeArchive: null, epagriGeo: null, epagriNotices: null, epagriBulletins: null, regionalQuality: null, slug: null, metric: 'temperature_c', requestId: 0 };
-const sourceFields=['analysis','alignment','coverage','stations','history','alerts','observations','rain','nasa','cemaden','cemadenSensors','cptec','defesa','archive','noticeArchive','epagriGeo','epagriNotices','epagriBulletins','regionalQuality'];
+// Dependencies of the existing renderers, not new meteorological sources.
+const sourceContracts={
+  analysis:['./data/analysis.json','meteorological_evidence_and_advisory_not_institutional_decision'],
+  alignment:['./data/territorial_alignment.json','territorial_source_alignment_not_model_validation'],
+  coverage:['./data/coverage.json','local_source_coverage_not_municipal_weather_measurement'],
+  stations:['./data/stations.json','station_catalog_metadata_not_measurements'],
+  history:['./data/history.json','daily_last_model_publication_not_station_observation'],
+  alerts:['./data/alerts.json','inmet_official_notices_by_municipality'],
+  observations:['./data/observations.json','aerodrome_metar_observations_not_municipal_measurements'],
+  rain:['./data/rain_gauges.json','inmet_automatic_station_hourly_observed_rain_unvalidated'],
+  nasa:['./data/nasa_power.json','nasa_power_daily_gridded_estimate_not_station_observation'],
+  cemaden:['./data/cemaden.json','cemaden_recent_observed_station_rainfall_raw'],
+  cemadenSensors:['./data/cemaden_sensors.json','cemaden_recent_instrumental_sensor_readings_not_model_forecast'],
+  cptec:['./data/cptec.json','cptec_inpe_daily_forecast_nearest_locality_not_station_measurements'],
+  defesa:['./data/defesa_civil_sc.json','defesa_civil_sc_publications_not_verified_active_alerts'],
+  archive:['./data/inmet_archive.json','inmet_annual_zip_delayed_station_measurements_not_real_time'],
+  noticeArchive:['./data/notice_history.json','archive_of_inmet_notices_not_confirmed_weather_events'],
+  epagriGeo:['./data/epagri_geo.json','epagri_arcgis_station_registry_not_live_measurements'],
+  epagriNotices:['./data/epagri_notices.json','epagri_ciram_official_advisories_not_civil_defense_alerts'],
+  epagriBulletins:['./data/epagri_bulletins.json','epagri_ciram_editorial_forecast_bulletins_not_emergency_alerts'],
+  regionalQuality:['./data/regional_quality.json','regional_gauge_coverage_and_spatial_model_context_not_live_alert']
+};
+const sourceFields=Object.keys(sourceContracts);
+const topicFields={
+  overview:['coverage','analysis'],
+  observations:['cemaden','cemadenSensors','observations','rain'],
+  forecast:['cptec','epagriBulletins'],
+  notices:['epagriNotices','alerts','defesa','noticeArchive'],
+  history:['archive','history','nasa','regionalQuality','alignment','stations','epagriGeo'],
+  sources:['stations','alerts','observations','rain','archive','cemaden','cemadenSensors','nasa','cptec','defesa','epagriGeo','epagriNotices','epagriBulletins','regionalQuality'],
+  all:sourceFields
+};
 state.incompletePublication=false;state.detailRetry=false;
+state.failedSources=new Set();state.renderedTopics=new Map();state.sourceReads=new Map();
+state.manifestFailed=false;state.topicLoading=false;
+function activeTopic(){
+  const visible=[...document.querySelectorAll('[data-explore-panel]')].filter(p=>!p.hidden);
+  const topic=visible.length===1?visible[0].dataset.explorePanel:'all';
+  return Object.prototype.hasOwnProperty.call(topicFields,topic)?topic:'all';
+}
+function needsMunicipalDetail(topic=activeTopic()){return ['forecast','sources','all'].includes(topic);}
+function markTopic(topic,busy,block=false,message='Carregando dados deste assunto…'){
+  if(topic==='all')return;
+  const pane=$('explore-'+topic),status=pane?.querySelector?.('.topic-load-status');
+  if(!pane||!status)return;
+  pane.setAttribute('aria-busy',String(busy));
+  pane.dataset.topicBlocked=String(block);
+  status.hidden=!block;status.textContent=message;
+}
+function resetBusyTopics(){
+  for(const topic of Object.keys(topicFields))markTopic(topic,false);
+}
+function revealTopicAnchor(topic){
+  if(topic==='all'||typeof location==='undefined'||typeof requestAnimationFrame!=='function')return;
+  let hash;try{hash=decodeURIComponent(location.hash.slice(1));}catch{return;}
+  const target=document.getElementById(hash),pane=$('explore-'+topic);
+  if(target&&target!==pane&&target.closest('[data-explore-panel]')===pane)
+    requestAnimationFrame(()=>{if(activeTopic()===topic)target.scrollIntoView({block:'start',behavior:'auto'});});
+}
 const $ = (id) => document.getElementById(id);
 const tz = 'America/Sao_Paulo';
 const units = { temperature_c: '\u00b0C', precipitation_mm: 'mm', gust_kmh: 'km/h' };
@@ -36,7 +93,7 @@ function refreshPublicationStatus() {
     state.incompletePublication ? 'Parte dos arquivos não carregou. Nova tentativa automática.' :
     !count ? 'Previsão Open-Meteo indisponível; consulte as outras fontes abaixo' :
     partial ? 'Publicação parcial: confira a cobertura por fonte' : 'Dados de modelo disponíveis',
-    !current || partial ? 'warning' : 'ok');
+    !current || partial || state.incompletePublication ? 'warning' : 'ok');
 }
 function weatherInfo(code) {
   if (!Number.isFinite(code)) return { label: 'Indispon\u00edvel', symbol: '\u25cb' };
@@ -84,6 +141,20 @@ async function readSource(path, overview) {
   const payload=await readJson(path);
   if(!publicationMatches(payload,overview))throw new Error('Source publication mismatch');
   return payload;
+}
+function validSource(field,payload,overview){
+  if(!publicationMatches(payload,overview)||payload.schema_version!==1||payload.kind!==sourceContracts[field][1])return false;
+  return field!=='analysis'||(payload.primary_location_id==='araquari'&&payload.generated_at===overview.generated_at
+    &&payload.institutional_decisions_automated===false);
+}
+function readTopicSource(field,overview){
+  // Deduplicate concurrent requests only for the identical manifest contract.
+  const key=JSON.stringify([overview.generated_at,overview.publication_at,field]);
+  if(state.sourceReads.has(key))return state.sourceReads.get(key);
+  const task=readSource(sourceContracts[field][0],overview)
+    .then(data=>validSource(field,data,overview)?data:null).catch(()=>null)
+    .finally(()=>{if(state.sourceReads.get(key)===task)state.sourceReads.delete(key);});
+  state.sourceReads.set(key,task);return task;
 }
 function setStatus(message, kind) {
   $('system-status').textContent = message;
@@ -971,144 +1042,107 @@ function renderDetail() {
   renderDaily(detail.daily);
   renderChart();
 }
-async function selectLocation(slug) {
-  if (!/^[a-z0-9-]+$/.test(slug) || !state.overview.locations.some((item) => item.id === slug)) return;
-  const previousDetail=state.slug===slug?state.detail:null;
-  state.detailRetry=false;
-  state.slug = slug;
-  state.detail = null;
-  const requestId = ++state.requestId;
-  const place = state.overview.locations.find((item) => item.id === slug);
-  $('place-title').textContent = place.name + ' / ' + place.state;
-  $('place-subtitle').textContent = slug === 'araquari' ? 'Referência principal · dados do município selecionado' : 'Consulta complementar · a síntese principal permanece em Araquari';
-  $('location-select').value = slug;
-  renderSynthesis();
-  renderTerritory();
-  renderStations();
-  renderEpagriStations();
-  renderHistory();
-  renderObservations();
-  renderOfficialAlerts();
-  renderRain();
-  renderCemaden();
-  renderCemadenSensors();
-  renderNasa();
-  renderCptec();
-  renderDefesa();
-  renderEpagriNotices();
-  renderEpagriBulletins();
-  renderArchive();
-  renderRegionalQuality();
-  renderSourceHealth();
-  renderCoverage();
-  renderTerritorialAlignment();
-  renderNoticeArchive();
+function renderTopic(topic=activeTopic()){
+  if(topic==='all'||topic==='overview'){renderSynthesis();renderCoverage();}
+  if(topic==='all'||topic==='observations'){renderObservations();renderRain();renderCemaden();renderCemadenSensors();}
+  if(topic==='all'||topic==='forecast'){renderCptec();renderEpagriBulletins();}
+  if(topic==='all'||topic==='notices'){renderOfficialAlerts();renderDefesa();renderEpagriNotices();renderNoticeArchive();}
+  if(topic==='all'||topic==='history'){renderTerritory();renderStations();renderEpagriStations();renderHistory();renderNasa();renderArchive();renderRegionalQuality();renderTerritorialAlignment();}
+  if(topic==='all'||topic==='sources')renderSourceHealth();
+}
+async function selectLocation(slug,{reuseDetail=false,topic=activeTopic()}={}) {
+  if (!state.overview||!/^[a-z0-9-]+$/.test(slug) || !state.overview.locations.some((item) => item.id === slug)) return;
+  const previousDetail=state.slug===slug&&publicationMatches(state.detail,state.overview)?state.detail:null;
+  const previousRetry=state.slug===slug&&state.detailRetry;
+  state.detailRetry=false;state.slug=slug;state.detail=null;
+  const requestId=++state.requestId,overview=state.overview;
+  const place=overview.locations.find(item=>item.id===slug);
+  $('place-title').textContent=place.name+' / '+place.state;
+  $('place-subtitle').textContent=slug==='araquari'?'Referência principal · dados do município selecionado':'Consulta complementar · a síntese principal permanece em Araquari';
+  $('location-select').value=slug;
+  const reusable=previousDetail&&(!place.collected_at||previousDetail.collected_at===place.collected_at);
+  if(reusable&&(!needsMunicipalDetail(topic)||(reuseDetail&&!previousRetry)))state.detail=previousDetail;
+  renderTopic(topic);
+  if(!needsMunicipalDetail(topic)){state.detailRetry=previousRetry;return;}
+  if(state.detail&&reuseDetail&&!previousRetry){renderDetail();return;}
   clearDetails();
-  if (place.status !== 'available') return;
-  try {
+  if(place.status!=='available')return;
+  try{
     let detail;
     for(let attempt=0;attempt<2;attempt++){
-      detail=await readSource(`./data/places/${slug}.json`,state.overview);
+      detail=await readSource('./data/places/'+slug+'.json',overview);
       if(!place.collected_at||detail.collected_at===place.collected_at)break;
       detail=null;
     }
-    if (requestId !== state.requestId) return;
-    if (!detail||detail.fixture_mode||detail.location?.id !== slug || detail.source?.id !== 'open-meteo'||!detail.current||!Array.isArray(detail.hourly)||!Array.isArray(detail.daily)) throw new Error('Inconsistent location data or publication');
-    state.detail = detail;
-    state.detailRetry=false;
-    renderDetail();
-    renderCptec();
-  } catch (err) {
-    if (requestId !== state.requestId) return;
-    state.detailRetry=true;
-    console.error('Failed to load municipality data:', err);
-    if(previousDetail&&(!place.collected_at||previousDetail.collected_at===place.collected_at)){
-      state.detail=previousDetail;renderDetail();
-    }else{state.detail=null;clearDetails();}
+    if(requestId!==state.requestId||overview!==state.overview)return;
+    if(!detail||detail.fixture_mode||detail.location?.id!==slug||detail.source?.id!=='open-meteo'||!detail.current||!Array.isArray(detail.hourly)||!Array.isArray(detail.daily))throw Error('Inconsistent location data or publication');
+    state.detail=detail;state.detailRetry=false;renderDetail();
+    if(topic==='forecast'||topic==='all')renderCptec();
+  }catch(err){
+    if(requestId!==state.requestId||overview!==state.overview)return;
+    state.detailRetry=true;console.error('Failed to load municipality data:',err);
+    if(reusable){state.detail=previousDetail;renderDetail();}else{state.detail=null;clearDetails();}
   }
 }
-async function boot() {
-  const bootId = ++state.bootId;
+async function boot({reuseManifest=false,manifest=null,force=false,followAnchor=false}={}) {
+  const bootId=++state.bootId;
   ++state.requestId;
-  setStatus('Consultando dados publicados...', '');
-  try {
-    const overview = await readJson('./data/latest.json');
-    if (!Array.isArray(overview.locations) || overview.schema_version !== 1 || overview.fixture_mode||!Number.isFinite(Date.parse(overview.generated_at))||Date.parse(overview.generated_at)>Date.now()+600000) throw new Error('Invalid or test dataset');
-    if (overview.publication_at!==undefined&&overview.publication_at!==overview.generated_at)throw new Error('Invalid publication identity');
-    if (bootId !== state.bootId) return;
-    if(state.overview&&Date.parse(overview.generated_at)<Date.parse(state.overview.generated_at))throw new Error('Older publication received');
-    const sameVersion=state.overview?.generated_at===overview.generated_at;
-    const previousSources=Object.fromEntries(sourceFields.map(key=>[key,state[key]]));
-    const [stations, history, alerts, observations, rain, noticeArchive, nasa, cemaden, cemadenSensors, cptec, defesa, archive, epagriGeo, epagriNotices, epagriBulletins, regionalQuality, coverage, alignment, analysis] = await Promise.all([
-      readSource('./data/stations.json', overview).catch(() => null),
-      readSource('./data/history.json', overview).catch(() => null),
-      readSource('./data/alerts.json', overview).catch(() => null),
-      readSource('./data/observations.json', overview).catch(() => null),
-      readSource('./data/rain_gauges.json', overview).catch(() => null),
-      readSource('./data/notice_history.json', overview).catch(() => null),
-      readSource('./data/nasa_power.json', overview).catch(() => null),
-      readSource('./data/cemaden.json', overview).catch(() => null),
-      readSource('./data/cemaden_sensors.json', overview).catch(() => null),
-      readSource('./data/cptec.json', overview).catch(() => null),
-      readSource('./data/defesa_civil_sc.json', overview).catch(() => null),
-      readSource('./data/inmet_archive.json', overview).catch(() => null),
-      readSource('./data/epagri_geo.json', overview).catch(() => null),
-      readSource('./data/epagri_notices.json', overview).catch(() => null),
-      readSource('./data/epagri_bulletins.json', overview).catch(() => null),
-      readSource('./data/regional_quality.json', overview).catch(() => null),
-      readSource('./data/coverage.json', overview).catch(() => null),
-      readSource('./data/territorial_alignment.json', overview).catch(() => null),
-      readSource('./data/analysis.json', overview).catch(() => null),
-    ]);
-    if (bootId !== state.bootId) return;
-    state.overview = overview;
-    state.analysis = analysis?.schema_version === 1 && analysis?.kind === 'meteorological_evidence_and_advisory_not_institutional_decision' && analysis?.primary_location_id === 'araquari' && analysis?.generated_at === overview.generated_at && !analysis?.fixture_mode && analysis?.institutional_decisions_automated === false ? analysis : null;
-    renderSynthesis();
-    state.alignment = alignment?.kind === 'territorial_source_alignment_not_model_validation' && alignment?.schema_version === 1 ? alignment : null;
-    state.coverage = coverage?.kind === 'local_source_coverage_not_municipal_weather_measurement' && coverage?.schema_version === 1 ? coverage : null;
-    state.stations = stations?.schema_version === 1 && stations?.kind === 'station_catalog_metadata_not_measurements' ? stations : null;
-    state.history = history?.schema_version === 1 && history?.kind === 'daily_last_model_publication_not_station_observation' ? history : null;
-    state.alerts = alerts?.schema_version === 1 && alerts?.kind === 'inmet_official_notices_by_municipality' ? alerts : null;
-    state.observations = observations?.schema_version === 1 && observations?.kind === 'aerodrome_metar_observations_not_municipal_measurements' ? observations : null;
-    state.rain = rain?.schema_version === 1 && rain?.kind === 'inmet_automatic_station_hourly_observed_rain_unvalidated' ? rain : null;
-    state.noticeArchive = noticeArchive?.schema_version === 1 && noticeArchive?.kind === 'archive_of_inmet_notices_not_confirmed_weather_events' ? noticeArchive : null;
-    state.nasa = nasa?.schema_version === 1 && nasa?.kind === 'nasa_power_daily_gridded_estimate_not_station_observation' ? nasa : null;
-    state.cemaden = cemaden?.schema_version === 1 && cemaden?.kind === 'cemaden_recent_observed_station_rainfall_raw' ? cemaden : null;
-    state.cemadenSensors = cemadenSensors?.schema_version === 1 && cemadenSensors?.kind === 'cemaden_recent_instrumental_sensor_readings_not_model_forecast' ? cemadenSensors : null;
-    state.cptec = cptec?.schema_version === 1 && cptec?.kind === 'cptec_inpe_daily_forecast_nearest_locality_not_station_measurements' ? cptec : null;
-    state.defesa = defesa?.schema_version === 1 && defesa?.kind === 'defesa_civil_sc_publications_not_verified_active_alerts' ? defesa : null;
-    state.archive = archive?.schema_version === 1 && archive?.kind === 'inmet_annual_zip_delayed_station_measurements_not_real_time' ? archive : null;
-    state.epagriGeo = epagriGeo?.schema_version === 1 && epagriGeo?.kind === 'epagri_arcgis_station_registry_not_live_measurements' ? epagriGeo : null;
-    state.epagriNotices = epagriNotices?.schema_version === 1 && epagriNotices?.kind === 'epagri_ciram_official_advisories_not_civil_defense_alerts' ? epagriNotices : null;
-    state.epagriBulletins = epagriBulletins?.schema_version === 1 && epagriBulletins?.kind === 'epagri_ciram_editorial_forecast_bulletins_not_emergency_alerts' ? epagriBulletins : null;
-    state.regionalQuality = regionalQuality?.schema_version === 1 && regionalQuality?.kind === 'regional_gauge_coverage_and_spatial_model_context_not_live_alert' ? regionalQuality : null;
-    state.incompletePublication=sourceFields.some(key=>state[key]===null);
-    if(sameVersion)for(const key of sourceFields)if(state[key]===null&&previousSources[key])state[key]=previousSources[key];
-    const select = $('location-select');
-    clear(select);
-    for (const loc of overview.locations) {
-      const option = child('option', '', loc.name + ' / ' + loc.state);
-      option.value = loc.id;
-      select.append(option);
+  const topic=activeTopic(),fields=topicFields[topic];
+  const oldOverview=state.overview;
+  const wasRendered=state.renderedTopics.get(topic)===oldOverview?.generated_at&&!!oldOverview;
+  state.topicLoading=true;
+  resetBusyTopics();markTopic(topic,true,!wasRendered);
+  $('location-select').disabled=true;setStatus('Consultando dados publicados...', '');
+  try{
+    const overview=manifest||(reuseManifest&&oldOverview)||await readJson('./data/latest.json');
+    if(!overview||!Array.isArray(overview.locations)||!overview.locations.length||overview.schema_version!==1||overview.fixture_mode
+      ||!Number.isFinite(Date.parse(overview.generated_at))||Date.parse(overview.generated_at)>Date.now()+600000)throw Error('Invalid or test dataset');
+    if(overview.publication_at!==undefined&&overview.publication_at!==overview.generated_at)throw Error('Invalid publication identity');
+    if(bootId!==state.bootId)return false;
+    if(oldOverview&&Date.parse(overview.generated_at)<Date.parse(oldOverview.generated_at))throw Error('Older publication received');
+    const sameVersion=oldOverview?.generated_at===overview.generated_at;
+    // A tab switch reuses successful products of this generation. A manual
+    // refresh revalidates the current tab, and automatic recovery retries failures.
+    const required=fields.filter(key=>force||!sameVersion||!state[key]||state.failedSources.has(key));
+    const fetched=await Promise.all(required.map(async key=>[key,await readTopicSource(key,overview)]));
+    if(bootId!==state.bootId)return false;
+    if(!sameVersion){
+      for(const key of sourceFields)state[key]=null;
+      state.failedSources.clear();state.renderedTopics.clear();state.detail=null;state.detailRetry=false;
     }
-    select.disabled = false;
-    refreshPublicationStatus();
-    $('updated-at').textContent = 'Atualizado: ' + datetime(overview.generated_at);
-    const featured = overview.locations.find((loc) => loc.id === state.slug) || overview.locations.find((loc) => loc.id === 'araquari') || overview.locations.find((loc) => loc.featured && loc.status === 'available') || overview.locations.find((loc) => loc.status === 'available') || overview.locations[0];
-    await selectLocation(featured.id);
-  } catch (err) {
-    if (bootId !== state.bootId) return;
-    console.error('Failed to initialize observatory:', err);
-    state.incompletePublication=true;
-    // A transient network failure cannot erase a previously loaded publication
-    // or renew its timestamps. Individual freshness checks still apply.
-    renderSynthesis();
-    setStatus('Falha ao consultar a publicação; última leitura preservada. Nova tentativa automática.', 'warning');
-    if(!state.overview)$('updated-at').textContent = 'Confira a publicação do site';
+    state.overview=overview;
+    if(!reuseManifest||manifest)state.manifestFailed=false;
+    for(const [key,data] of fetched){
+      if(data){state[key]=data;state.failedSources.delete(key);}
+      else{state.failedSources.add(key);if(!sameVersion)state[key]=null;}
+    }
+    state.incompletePublication=state.manifestFailed||fields.some(key=>!state[key]||state.failedSources.has(key));
+    const select=$('location-select');clear(select);
+    for(const loc of overview.locations){const option=child('option','',loc.name+' / '+loc.state);option.value=loc.id;select.append(option);}
+    $('updated-at').textContent='Atualizado: '+datetime(overview.generated_at);
+    const featured=overview.locations.find(loc=>loc.id===state.slug)||overview.locations.find(loc=>loc.id==='araquari')
+      ||overview.locations.find(loc=>loc.featured&&loc.status==='available')||overview.locations.find(loc=>loc.status==='available')||overview.locations[0];
+    await selectLocation(featured.id,{reuseDetail:!force&&sameVersion,topic});
+    if(bootId!==state.bootId)return false;
+    state.renderedTopics.set(topic,overview.generated_at);
+    markTopic(topic,false);refreshPublicationStatus();
+    if(followAnchor)revealTopicAnchor(topic);
+    return true;
+  }catch(err){
+    if(bootId!==state.bootId)return false;
+    console.error('Failed to initialize observatory:',err);
+    state.manifestFailed=true;state.incompletePublication=true;
+    setStatus('Falha ao consultar a publicação; '+(oldOverview?'última leitura preservada. ':'')+'Nova tentativa automática.','warning');
+    if(!oldOverview)$('updated-at').textContent='Confira a publicação do site';
+    markTopic(topic,false,!wasRendered,'Não foi possível consultar este assunto. Nova tentativa automática.');
+    return false;
+  }finally{
+    if(bootId===state.bootId){state.topicLoading=false;$('location-select').disabled=!state.overview;}
   }
 }
 $('location-select').addEventListener('change', (event) => selectLocation(event.target.value));
-$('reload').addEventListener('click', boot);
+$('reload').addEventListener('click',()=>boot({force:true}));
+document.addEventListener('observatorysectionchange',()=>boot({reuseManifest:true,followAnchor:true}));
 for (const button of document.querySelectorAll('[data-metric]')) {
   button.addEventListener('click', () => {
     state.metric = button.dataset.metric;
@@ -1121,30 +1155,22 @@ for (const button of document.querySelectorAll('[data-metric]')) {
   });
 }
 function refreshAges() {
-  if (!state.overview) return;
+  if(!state.overview||state.topicLoading)return;
+  const topic=activeTopic();
   refreshPublicationStatus();
-  renderSynthesis();
-  renderTerritory();
-  renderDetail();
-  renderObservations();
-  renderOfficialAlerts();
-  renderRain();
-  renderCemaden();
-  renderCemadenSensors();
-  renderSourceHealth();
-  renderCoverage();
-  renderTerritorialAlignment();
-  renderCptec();
+  if(state.renderedTopics.get(topic)!==state.overview.generated_at)return;
+  renderTopic(topic);
+  if(needsMunicipalDetail(topic))renderDetail();
 }
 const publicationRefresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({
   getVersion:()=>state.overview?.generated_at,readLatest:()=>readJson('./data/latest.json'),
-  needsReload:()=>state.incompletePublication||state.detailRetry,
-  reload:latest=>latest.generated_at===state.overview?.generated_at&&!state.incompletePublication&&state.detailRetry?selectLocation(state.slug):boot(),
-  isVisible:()=>!document.hidden,onError:()=>setStatus('Falha ao consultar novas publicações; nova tentativa automática.', 'warning')}):null;
+  needsReload:()=>state.incompletePublication||(needsMunicipalDetail()&&state.detailRetry),
+  reload:latest=>state.topicLoading?true:boot({manifest:latest}),
+  isVisible:()=>!document.hidden&&!state.topicLoading,onError:()=>{state.manifestFailed=true;state.incompletePublication=true;setStatus('Falha ao consultar novas publicações; nova tentativa automática.', 'warning');}}):null;
 setInterval(()=>{refreshAges();publicationRefresh?.check();}, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden){refreshAges();publicationRefresh?.check();} });
 if(typeof window!=='undefined')window.addEventListener('online',()=>publicationRefresh?.check());
-boot();
+boot({followAnchor:true});
 
 
 if(typeof document!=='undefined'&&typeof ResizeObserver!=='undefined'){

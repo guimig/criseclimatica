@@ -38,7 +38,10 @@ def main():
     ds=datasets();ds['data/dashboard.json']=dash;ds['data/latest.json']['generated_at']=stamp
     # These are synthetic browser-only products; never reach real sources.
     manifest=home['latest.json']
-    manifest.update(schema_version=1,publication_at=stamp,system_health_published=True,forecast_verification_published=True,dashboard_summary_published=True,dashboard_series_published=True)
+    # The home-only fixture has no municipal catalogue; the detailed reader requires it.
+    manifest.update(ds['data/latest.json'])
+    manifest.update(schema_version=1,generated_at=stamp,publication_at=stamp,system_health_published=True,forecast_verification_published=True,dashboard_summary_published=True,dashboard_series_published=True)
+    ds['data/analysis.json']['generated_at']=stamp
     home['observation_history.json']['publication_at']=stamp
     identity={'schema_version':1,'generated_at':stamp,'publication_at':stamp,'fixture_mode':False}
     ids=('open_meteo','ecmwf','gfs','inmet_notices','inmet_forecast','inmet_rain','inmet_archive','inmet_catalog','cemaden_rain','cemaden_sensors','campus_ifc','metar','cptec','epagri_geo','epagri_notices','epagri_bulletins','defesa_sc','nasa_power')
@@ -146,6 +149,8 @@ def main():
             assert not page.locator('#verification-panel').evaluate('el=>el.open')
             assert not requests, requests
             page.locator('#tab-sources').click()
+            page.wait_for_function("!state.topicLoading&&state.overview?.generated_at&&state.renderedTopics.get('sources')===state.overview.generated_at&&!state.incompletePublication")
+            assert page.locator('#source-health .source-health-item').count()>0
             page.locator('#operational-health-panel > summary').click()
             page.locator('#operational-health-data tbody tr').first.wait_for()
             assert page.locator('#operational-health-data tbody tr').count()==18
@@ -154,12 +159,37 @@ def main():
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.locator('#operational-health-panel > summary').click()
             page.locator('#tab-forecast').click()
+            page.wait_for_function("!state.topicLoading&&state.renderedTopics.get('forecast')===state.overview?.generated_at&&!state.incompletePublication")
             page.locator('#verification-panel > summary').click()
             page.locator('#verification-data tbody tr').first.wait_for()
             assert '0/1 pares' in page.locator('#verification-data').inner_text()
             assert '1 pendentes' in page.locator('#verification-data').inner_text()
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.locator('#verification-panel > summary').click()
+            # Independent modules must remain usable even if the municipal
+            # manifest contract fails; do not mistake hidden panels for absence.
+            saved_locations=manifest.pop('locations')
+            try:
+                page.goto(url+'dados.html?scenario=invalid-sources#operational-health-panel')
+                page.wait_for_function('!state.topicLoading&&state.manifestFailed')
+                assert page.locator('#explore-sources').get_attribute('data-topic-blocked')=='true'
+                assert page.locator('#operational-health-panel > summary').is_visible()
+                if not page.locator('#operational-health-panel').evaluate('el=>el.open'):
+                    page.locator('#operational-health-panel > summary').click()
+                page.locator('#operational-health-data tbody tr').first.wait_for()
+                assert not page.locator('#source-health').is_visible()
+                page.goto(url+'dados.html?scenario=invalid-forecast#verification-panel')
+                page.wait_for_function('!state.topicLoading&&state.manifestFailed')
+                assert page.locator('#verification-panel > summary').is_visible()
+                if not page.locator('#verification-panel').evaluate('el=>el.open'):
+                    page.locator('#verification-panel > summary').click()
+                page.locator('#verification-data tbody tr').first.wait_for()
+                assert page.locator('#model-comparison').is_visible()
+            finally:
+                manifest['locations']=saved_locations
+            page.goto(url+'dados.html')
+            page.locator('#weather-synthesis-detail .synthesis-daily').wait_for()
+            page.wait_for_function('!state.topicLoading&&!state.incompletePublication')
             page.locator('#tab-overview').click()
             assert 'INMET' in page.locator('#weather-synthesis-detail').inner_text()
             assert 'Classificação de risco' in page.locator('#weather-synthesis-detail').inner_text()
