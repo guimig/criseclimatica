@@ -38,3 +38,12 @@ Preservada a tabela inicial acima como registro do planejamento original; o quad
 | A10 | Expansão não autorizada automaticamente: depende de benefício e comparabilidade; não criar nova base ou fonte sem evidência. |
 
 Meta Telegram >90% atingida por comparação de payloads reais (1.761.752 B legado integral+episódios vs 49.699 B contexto+manifesto+episódios, ~97,18% de redução antes de compressão HTTP). A06 essencial >70% atingida. Sem confirmação de qualidade física, pareamento ainda sem amostra madura e limitação de benchmark externo, não afirmar aceite instrumental, superioridade de modelos ou confiabilidade meteorológica universal. Próximo: homologar A07b e política dos artefatos, continuar A04 após maturação em coleta ordinária e A05 com responsáveis, A10 conforme evidência. Preservar regras, pesos, fontes, cron, segredos e destinatários. Não repetir sondagem histórica já encerrada.
+
+### Complemento de aceite — 03/12/2026, 14h03 BRT
+
+- A07b #105 publicado e homologado: 4.410/4.410 registros anteriores elegíveis preservados sem alterações; 1.582 bins expirados conforme política. Publicação 47135083355 e coleta ordinária 47157332808 aprovadas. A07c #106 CI/UX aprovados no head adca0f6; artefato 15738527961 confirma retenção de 3 dias. Evidências completas na [nota A07](A07_RETENCAO_CONTINGENCIA_2026_12_02.md).
+- Coleta ordinária 14h03m36s: 54 JSON/8.366.159 B, 6/6 produtos auditados, 7/7 slots fechados, Open-Meteo 20/20, histórico multifontes 4.428/6.000 registros. Não representa cobertura meteorológica integral ou uptime contínuo.
+- A04: 45 capturas, 54 grupos, 270 pares potenciais sampled/pending, 0 matched/0 missing. Primeiro alvo às 15h BRT; maturação somente após 17h BRT. Sem pontuação antecipada.
+- A05: 8/8 variáveis IFC recentes, temperatura/umidade/pressão ainda desconhecidas quanto à qualidade instrumental (flag bme_cal_ok ausente). Chuva 24h: 1.385/1.440 minutos validados, incompleta; janelas de 1h e 3h completas, 6/12/24h incompletas. Nenhuma nova consulta extraordinária ou intervenção instrumental. Ver #86.
+
+A06 e A07b aceitos tecnicamente. A07c aguarda integração do PR #106 com este complemento. A04/A05/A10 permanecem condicionados às evidências descritas; não ampliar o sistema apenas por falta de outras tarefas de desenvolvimento.
