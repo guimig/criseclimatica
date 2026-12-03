@@ -1,5 +1,17 @@
 'use strict';
 (function(root){
+  // All callers refer to the same latest.json in this document. Share only
+  // the active transfer, never a resolved snapshot, error or persistent cache.
+  let pendingLatest=null;
+  function shareLatest(read){
+    if(!pendingLatest){
+      const task=Promise.resolve().then(read);
+      const shared=task.finally(()=>{if(pendingLatest===shared)pendingLatest=null;});
+      pendingLatest=shared;
+    }
+    // Each reader validates its own contract and owns its copy of the JSON.
+    return pendingLatest.then(value=>value&&typeof value==='object'?JSON.parse(JSON.stringify(value)):value);
+  }
   function create({getVersion,readLatest,reload,needsReload=()=>false,onError=()=>{},onSuccess=()=>{},isVisible=()=>true,now=()=>Date.now(),intervalMs=60000}) {
     let busy=false,lastAttempt=-Infinity;
     async function check() {
@@ -23,6 +35,6 @@
     }
     return {check};
   }
-  if(typeof module!=='undefined')module.exports={create};
-  root.PublicationRefresh={create};
+  if(typeof module!=='undefined')module.exports={create,shareLatest};
+  root.PublicationRefresh={create,shareLatest};
 })(typeof globalThis!=='undefined'?globalThis:this);

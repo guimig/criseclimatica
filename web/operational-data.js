@@ -85,13 +85,17 @@
     const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
     try{const r=await fetch(path,{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP');return await r.json();}finally{clearTimeout(timer);}
   }
+  function readLatest(){
+    const read=()=>json('./data/latest.json');
+    return typeof PublicationRefresh!=='undefined'&&typeof PublicationRefresh.shareLatest==='function'?PublicationRefresh.shareLatest(read):read();
+  }
   function attach(panelId,hostId,flag,path,kind,type){
     const panel=document.getElementById(panelId),host=document.getElementById(hostId);if(!panel||!host)return;
     let loading=false,version=null;
     async function load(){
       if(loading||!panel.open||document.hidden||panel.closest('[hidden]'))return;loading=true;
       try{
-        const manifest=await json('./data/latest.json');
+        const manifest=await readLatest();
         if(!manifest||manifest.fixture_mode||manifest.schema_version!==1||!validClock(manifest.generated_at)||Date.parse(manifest.generated_at)>Date.now()+600000||manifest.publication_at!==manifest.generated_at)throw Error('manifest');
         if(manifest[flag]!==true){version=null;host.replaceChildren(el('p','Produto ainda não publicado nesta versão.'));return;}
         if(version&&Date.parse(manifest.generated_at)<Date.parse(version))throw Error('publicação anterior');

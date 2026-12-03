@@ -125,12 +125,16 @@
       try{const r=await fetch('./data/'+id+'.json',{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json();}
       finally{clearTimeout(timer);}
     }
+    function readLatest(){
+      const raw=()=>read('latest');
+      return typeof PublicationRefresh!=='undefined'&&typeof PublicationRefresh.shareLatest==='function'?PublicationRefresh.shareLatest(raw):raw();
+    }
     async function load(publication){
       if(!visible()||loading)return false;loading=true;
       try{
         let loaded=null;
         for(let attempt=0;attempt<2;attempt++){
-          const [data,latest]=await Promise.all([read('forecast_comparison'),!attempt&&publication?publication:read('latest')]);
+          const [data,latest]=await Promise.all([read('forecast_comparison'),attempt?read('latest'):(publication||readLatest())]);
           if(latest.fixture_mode||latest.schema_version!==1||!validComparison(data)||Date.parse(data.generated_at)>Date.now()+600000)throw Error('Invalid publication');
           if(latest.generated_at===data.generated_at){loaded=data;break;}
         }
@@ -144,7 +148,7 @@
       }finally{loading=false;}
     }
     const refresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({
-      getVersion:()=>feed?.generated_at,readLatest:()=>read('latest'),reload:publication=>visible()&&!loading?load(publication):true,
+      getVersion:()=>feed?.generated_at,readLatest,reload:publication=>visible()&&!loading?load(publication):true,
       needsReload:()=>failed,isVisible:()=>visible()&&!loading}):null;
     function activate(){
       if(!visible()||loading)return;

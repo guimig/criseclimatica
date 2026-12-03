@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {create}=require('../web/publication-refresh.js');
+const {create,shareLatest}=require('../web/publication-refresh.js');
 (async()=>{
   let version='2026-11-08T12:00:00Z',clock=Date.parse(version),visible=true,requests=0,reloads=0,errors=0;
   let next={schema_version:1,generated_at:version};
@@ -37,5 +37,24 @@ const {create}=require('../web/publication-refresh.js');
   const olderEdge=create({getVersion:()=>version,intervalMs:0,needsReload:()=>true,
     readLatest:async()=>({schema_version:1,generated_at:'2026-11-08T12:00:00Z'}),reload:async()=>{throw Error('no rollback');},onSuccess:()=>successful++});
   assert.equal(await olderEdge.check(),false);assert.equal(successful,1);
+  let transfers=0,release;
+  const first=shareLatest(()=>{transfers++;return new Promise(resolve=>{release=resolve;});});
+  const second=shareLatest(()=>{throw Error('duplicate transfer');});
+  await Promise.resolve();
+  assert.equal(transfers,1);
+  release({schema_version:1,generated_at:version,locations:[{id:'araquari'}]});
+  const [one,two]=await Promise.all([first,second]);
+  assert.deepEqual(one,two);assert.notEqual(one,two);
+  one.locations[0].id='changed';assert.equal(two.locations[0].id,'araquari');
+  const later=await shareLatest(()=>{transfers++;return {generated_at:'new'};});
+  assert.equal(later.generated_at,'new');assert.equal(transfers,2);
+  const failed1=shareLatest(()=>{transfers++;throw Error('offline');});
+  const failed2=shareLatest(()=>{throw Error('duplicate');});
+  const results=await Promise.allSettled([failed1,failed2]);
+  assert.ok(results.every(r=>r.status==='rejected'&&r.reason.message==='offline'));
+  assert.equal(transfers,3);
+  assert.equal(await shareLatest(()=>{transfers++;return null;}),null);
+  assert.equal(transfers,4);
+  console.log('In-flight manifest sharing passed: concurrent reads, independent JSON copies, no resolved cache, shared failure and fresh recovery.');
   console.log('Publication refresh passed: active tab, new versions, throttling, locking, invalid/test data, CDN rollback and offline recovery.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
