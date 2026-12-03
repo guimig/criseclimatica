@@ -11,6 +11,7 @@ from observatorio.risk_classification import classify
 from observatorio.multisource import build, STATIONS
 from observatorio.dashboard import gauge_distribution
 from observatorio.dashboard_distribution import project
+from observatorio.dashboard_series import project as project_series
 from ui_campus_station import campus_feed
 
 
@@ -37,7 +38,7 @@ def main():
     ds=datasets();ds['data/dashboard.json']=dash;ds['data/latest.json']['generated_at']=stamp
     # These are synthetic browser-only products; never reach real sources.
     manifest=home['latest.json']
-    manifest.update(schema_version=1,publication_at=stamp,system_health_published=True,forecast_verification_published=True,dashboard_summary_published=True)
+    manifest.update(schema_version=1,publication_at=stamp,system_health_published=True,forecast_verification_published=True,dashboard_summary_published=True,dashboard_series_published=True)
     home['observation_history.json']['publication_at']=stamp
     identity={'schema_version':1,'generated_at':stamp,'publication_at':stamp,'fixture_mode':False}
     ids=('open_meteo','ecmwf','gfs','inmet_notices','inmet_forecast','inmet_rain','inmet_archive','inmet_catalog','cemaden_rain','cemaden_sensors','campus_ifc','metar','cptec','epagri_geo','epagri_notices','epagri_bulletins','defesa_sc','nasa_power')
@@ -97,7 +98,14 @@ def main():
             def serve_full(route):
                 distribution_requests.append('dashboard.json')
                 route.fulfill(json=dash)
+            series_fault=False
+            def serve_series(route):
+                distribution_requests.append('dashboard_series.json')
+                product=project_series(dash)
+                if series_fault:product['publication_at']='2000-01-01T00:00:00Z'
+                route.fulfill(json=product)
             context.route('**/data/dashboard_summary.json',serve_summary)
+            context.route('**/data/dashboard_series.json',serve_series)
             context.route('**/data/dashboard.json',serve_full)
             for name,payload in [('system_health.json',health),('forecast_verification.json',verification)]:
                 def serve(route,request,payload=payload,name=name):
@@ -112,6 +120,8 @@ def main():
             assert '3,0' in page.locator('#observed-value').inner_text()
             page.locator('#plot .station-bar').first.wait_for()
             assert page.locator('#plot .station-bar').count()==3
+            assert distribution_requests==['dashboard_summary.json','dashboard_series.json'],distribution_requests
+            assert page.locator('#chart-panels').get_attribute('aria-busy')=='false'
             assert page.locator('#campus-values').count()==0
             assert page.locator('.comparison-metric').count()==3
             assert page.locator('#level-title').inner_text()=='Atenção'
@@ -181,7 +191,11 @@ def main():
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.screenshot(path=str(OUTPUT/f'multisource-details-{width}.png'),full_page=True)
             dash.clear();dash.update(deepcopy(calm))
+            series_fault=True;distribution_requests.clear()
             page.goto(url);page.get_by_role('heading',name='Normalidade',exact=True).wait_for()
+            page.wait_for_function("panel.seriesState==='ready'&&!panel.loading")
+            assert distribution_requests==['dashboard_summary.json','dashboard_series.json','dashboard.json'],distribution_requests
+            series_fault=False
             assert page.locator('#level-card').get_attribute('data-risk')=='verde'
             assert 'acompanhamento das condições' not in page.locator('#level-card').inner_text().lower()
             page.screenshot(path=str(OUTPUT/f'clear-normality-{width}.png'),full_page=True)
