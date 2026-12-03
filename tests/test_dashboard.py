@@ -305,6 +305,17 @@ class DeploymentTests(unittest.TestCase):
             (target/'data/dashboard_summary.json').write_text(json.dumps(project(data)))
             with self.assertRaisesRegex(ValueError,'qualitative reference levels'):validate(target,fixture=True)
 
+    def test_validator_rejects_tampered_chart_projection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target=Path(directory)/'site'
+            build(target,fixture=ROOT/'tests/fixtures/open_meteo.json')
+            path=target/'data/dashboard_series.json'
+            product=json.loads(path.read_text())
+            product['forecast_series'].append({'time':product['generated_at'],'precipitation_mm':999})
+            path.write_text(json.dumps(product))
+            with self.assertRaisesRegex(ValueError,'Dashboard chart series projection differs'):
+                validate(target,fixture=True)
+
     def test_already_published_observation_history_cannot_silently_disappear(self):
         with tempfile.TemporaryDirectory() as directory:
             responses={'data/history.json':{'kind':'existing'},'data/latest.json':{'observation_history_published':True},'data/notice_history.json':{'records':[]}}

@@ -18,7 +18,7 @@ STAMP=iso(NOW)
 class PublicAuditTests(unittest.TestCase):
     def staged(self, root):
         payload={'generated_at':STAMP,'publication_at':STAMP,'fixture_mode':False,
-                 'system_health_published':True,'forecast_verification_published':True,'notification_context_published':True,'dashboard_summary_published':True}
+                 'system_health_published':True,'forecast_verification_published':True,'notification_context_published':True,'dashboard_summary_published':True,'dashboard_series_published':True}
         raw={}
         for name in FILES:
             raw[name]=json.dumps({**payload,'name':name}).encode()
