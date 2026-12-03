@@ -38,7 +38,9 @@ def main():
     ds=datasets();ds['data/dashboard.json']=dash;ds['data/latest.json']['generated_at']=stamp
     # These are synthetic browser-only products; never reach real sources.
     manifest=home['latest.json']
-    manifest.update(schema_version=1,publication_at=stamp,system_health_published=True,forecast_verification_published=True,dashboard_summary_published=True,dashboard_series_published=True)
+    # The home-only fixture has no municipal catalogue; the detailed reader requires it.
+    manifest.update(ds['data/latest.json'])
+    manifest.update(schema_version=1,generated_at=stamp,publication_at=stamp,system_health_published=True,forecast_verification_published=True,dashboard_summary_published=True,dashboard_series_published=True)
     home['observation_history.json']['publication_at']=stamp
     identity={'schema_version':1,'generated_at':stamp,'publication_at':stamp,'fixture_mode':False}
     ids=('open_meteo','ecmwf','gfs','inmet_notices','inmet_forecast','inmet_rain','inmet_archive','inmet_catalog','cemaden_rain','cemaden_sensors','campus_ifc','metar','cptec','epagri_geo','epagri_notices','epagri_bulletins','defesa_sc','nasa_power')
