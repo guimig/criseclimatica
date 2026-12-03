@@ -129,3 +129,39 @@ const initial={...cadence,first_slot_at:cadence.open_slot_at,observed_slot_ids:[
 assert.equal(cadenceSummary({...sampleCadence,publication_cadence:initial}).status,'initializing');
 assert.match(cadenceSummary({...sampleCadence,publication_cadence:initial}).label,/não há janelas fechadas/);
 console.log('Nominal cadence shows closed slots only, rejects corrupt counts, and does not equate gaps with continuous downtime.');
+
+
+(async()=>{
+  const load=window.WeatherSynthesis.loadDetailPublication;
+  const manifest={schema_version:1,generated_at:stamp,publication_at:stamp,dashboard_summary_published:true};
+  const synthesis={schema_version:1,kind:'araquari_multisource_weather_not_institutional_level',location_id:'araquari',
+    generated_at:stamp,observations:[],signals:[],notices:[],station_registry:[],formal_level:null,risk_classification:{generated_at:stamp}};
+  const full={schema_version:1,kind:'araquari_weather_dashboard_not_official_decision',location_id:'araquari',
+    generated_at:stamp,publication_at:stamp,decision_automated:false,forecast_series:[],synthesis:{...synthesis,observation_history:[],campus_history:{}}};
+  const summary={schema_version:1,kind:'araquari_dashboard_summary_not_official_decision',source_kind:full.kind,
+    location_id:'araquari',generated_at:stamp,publication_at:stamp,fixture_mode:false,decision_automated:false,synthesis,
+    distribution:{version:1,series_included:false,series_source:'dashboard.json',omitted_paths:['forecast_series','synthesis.campus_history','synthesis.observation_history']}};
+  const paths=['latest.json','dashboard_summary.json','dashboard.json'];
+  async function scenario(latest,compact,legacy,expected,requests){
+    const seen=[],payloads=[latest,compact,legacy];
+    const read=async path=>{const key=path.split('/').at(-1);seen.push(key);const value=payloads[paths.indexOf(key)];if(value instanceof Error)throw value;return value;};
+    if(expected===null)await assert.rejects(()=>load(read,now));else assert.equal(await load(read,now),expected);
+    assert.deepEqual(seen,requests);
+  }
+  await scenario(manifest,summary,full,summary,paths.slice(0,2));
+  await scenario({...manifest,dashboard_summary_published:false},summary,full,full,[paths[0],paths[2]]);
+  const legacyManifest={schema_version:1,generated_at:stamp};
+  await scenario(legacyManifest,summary,full,full,[paths[0],paths[2]]);
+  const older=new Date(now-60000).toISOString();
+  for(const invalid of [null,new Error('offline'),{...summary,generated_at:older},{...summary,publication_at:older},
+    {...summary,fixture_mode:true},{...summary,fixture_mode:undefined},{...summary,kind:full.kind},{...summary,source_kind:'wrong'},
+    {...summary,forecast_series:[]},{...summary,synthesis:{...synthesis,campus_history:{}}},
+    {...summary,distribution:{...summary.distribution,omitted_paths:[]}},{...summary,synthesis:{...synthesis,risk_classification:{generated_at:older}}}]){
+    await scenario(manifest,invalid,full,full,paths);
+  }
+  await scenario(manifest,{...summary,publication_at:older},{...full,publication_at:older},null,paths);
+  await scenario({...manifest,fixture_mode:true},summary,full,null,[paths[0]]);
+  await scenario({...manifest,publication_at:older},summary,full,null,[paths[0]]);
+  await scenario({...manifest,generated_at:new Date(now+660000).toISOString(),publication_at:undefined},summary,full,null,[paths[0]]);
+  console.log('Compact detail reader: manifest, exact omitted series, fixture rejection, same-generation fallback, and no full download on success passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

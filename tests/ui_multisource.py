@@ -10,6 +10,7 @@ from observatorio.forecast_comparison import merge_archive
 from observatorio.risk_classification import classify
 from observatorio.multisource import build, STATIONS
 from observatorio.dashboard import gauge_distribution
+from observatorio.dashboard_distribution import project
 from ui_campus_station import campus_feed
 
 
@@ -36,7 +37,7 @@ def main():
     ds=datasets();ds['data/dashboard.json']=dash;ds['data/latest.json']['generated_at']=stamp
     # These are synthetic browser-only products; never reach real sources.
     manifest=home['latest.json']
-    manifest.update(schema_version=1,publication_at=stamp,system_health_published=True,forecast_verification_published=True)
+    manifest.update(schema_version=1,publication_at=stamp,system_health_published=True,forecast_verification_published=True,dashboard_summary_published=True)
     home['observation_history.json']['publication_at']=stamp
     identity={'schema_version':1,'generated_at':stamp,'publication_at':stamp,'fixture_mode':False}
     ids=('open_meteo','ecmwf','gfs','inmet_notices','inmet_forecast','inmet_rain','inmet_archive','inmet_catalog','cemaden_rain','cemaden_sensors','campus_ifc','metar','cptec','epagri_geo','epagri_notices','epagri_bulletins','defesa_sc','nasa_power')
@@ -89,6 +90,15 @@ def main():
                 if name.removeprefix('data/') not in home and isinstance(payload,dict):
                     payload['publication_at']=stamp
             requests=[]
+            distribution_requests=[]
+            def serve_summary(route):
+                distribution_requests.append('dashboard_summary.json')
+                route.fulfill(json=project(dash))
+            def serve_full(route):
+                distribution_requests.append('dashboard.json')
+                route.fulfill(json=dash)
+            context.route('**/data/dashboard_summary.json',serve_summary)
+            context.route('**/data/dashboard.json',serve_full)
             for name,payload in [('system_health.json',health),('forecast_verification.json',verification)]:
                 def serve(route,request,payload=payload,name=name):
                     requests.append(name)
@@ -119,7 +129,9 @@ def main():
                 if theme=='dark':page.locator('#theme-toggle').click()
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 page.screenshot(path=str(OUTPUT/f'multisource-home-{theme}-{width}.png'),full_page=True)
+            distribution_requests.clear()
             page.goto(url+'dados.html');page.locator('#weather-synthesis-detail .synthesis-daily').wait_for()
+            assert distribution_requests==['dashboard_summary.json'],distribution_requests
             assert not page.locator('#operational-health-panel').evaluate('el=>el.open')
             assert not page.locator('#verification-panel').evaluate('el=>el.open')
             assert not requests, requests
@@ -159,7 +171,7 @@ def main():
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.screenshot(path=str(OUTPUT/f'risk-expanded-{width}.png'),full_page=True)
             # An automatic/manual refresh must not close the panel being read.
-            with page.expect_response(lambda r: '/data/dashboard.json' in r.url):page.locator('#reload').click()
+            with page.expect_response(lambda r: '/data/dashboard_summary.json' in r.url):page.locator('#reload').click()
             page.wait_for_timeout(300)
             assert risk.evaluate('el=>el.open')
             assert risk.locator('[data-risk-panel="criteria"]').evaluate('el=>el.open')
