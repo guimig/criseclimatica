@@ -15,5 +15,7 @@
 @media(max-width:620px){.explore-page .header-right .header-link{display:inline-flex}}
 
 /* A not-yet-requested topic is not a failed weather source. */
-[data-explore-panel][data-topic-blocked="true"] > :not(.explore-heading):not(.topic-load-status){display:none!important}
+[data-explore-panel][data-topic-blocked="true"] > :not(.explore-heading):not(.topic-load-status):not(#campus-station):not(#model-comparison):not(#verification-panel):not(.source-health-panel){display:none!important}
+/* These modules verify their own manifest and do not depend on app.js. */
+[data-explore-panel][data-topic-blocked="true"] .source-health-panel #source-health{display:none!important}
 .topic-load-status{padding:16px;border:1px solid var(--border);border-radius:9px;background:var(--panel);color:var(--muted)}
