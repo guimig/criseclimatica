@@ -59,6 +59,14 @@
     const candidates=product.candidates.filter(c=>c&&order.includes(c.level)&&c.level!=='roxo'&&typeof c.reason==='string'&&Array.isArray(c.evidence)&&c.evidence.length&&live(c,now)).sort((a,b)=>order.indexOf(b.level)-order.indexOf(a.level));
     const c=candidates[0];return c?{color:c.level,active:c.level,title:riskNames[c.level],kind:'Consultivo',reason:c.reason}:neutral;
   }
+  // Display the deadline of the published decision, not the longer
+  // validity of its individual source. Never extend or recalculate risk.
+  function riskPublicationDeadline(product,now=Date.now()){
+    if(!hasPublicationPolicy(product)||!riskLevel(product,now).active)return null;
+    const evidence=Date.parse(product.valid_until);
+    const limit=Date.parse(product.generated_at)+product.publication_policy.maximum_age_minutes*60000;
+    return evidence<=limit?product.valid_until:new Date(limit).toISOString();
+  }
   function presentation(data,now=Date.now()){
     return data?.risk_classification?riskLevel(data.risk_classification,now):null;
   }
@@ -143,7 +151,9 @@
     main.append(heading,level,element('span','risk-summary-reason',risk.reason));
     const meta=element('span','risk-summary-meta');
     meta.append(element('span','risk-summary-kind','Araquari · '+risk.kind));
-    if(model.validUntil)meta.append(element('span','','Válida até '+date(model.validUntil)));
+    const deadline=riskPublicationDeadline(product,now)||model.validUntil;
+    if(deadline)meta.append(element('span','','Válida até '+date(deadline)));
+    if(deadline&&Date.parse(deadline)<Date.parse(model.validUntil))meta.append(element('span','','Limite de atualização da classificação'));
     const information=coverageSummary(product,now,Number.isFinite(Date.parse(product.generated_at))&&now-Date.parse(product.generated_at)<=10800000);
     if(information)meta.append(element('span','',information.label));
     else if(model.requirements.length)meta.append(element('span','',model.covered+'/'+model.requirements.length+' requisitos de normalidade disponíveis'));
@@ -374,7 +384,7 @@
     if(!detailPublicationMatches(full,latest))throw Error('publication');
     return full;
   }
-  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,riskPublicationCurrent,hasPublicationPolicy,sourceLimitations,render,loadDetailPublication,detailPublicationMatches};
+  window.WeatherSynthesis={valid,currentStats,presentation,riskLevel,riskDetailModel,coverageSummary,unconfirmedLocal,riskPublicationCurrent,riskPublicationDeadline,hasPublicationPolicy,sourceLimitations,render,loadDetailPublication,detailPublicationMatches};
   const target=document.getElementById('weather-synthesis-detail');
   if(target){let data=null,version=null,compact=null,loading=false,failed=false;
     async function load(force=false){if(loading)return;loading=true;try{

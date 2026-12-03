@@ -1,0 +1,25 @@
+# A03b — desempate de evidências de igual nível (03/12/2026)
+
+## Hipótese e limite
+
+A03 publicou a decisão do produtor e proíbe reclassificação automática no navegador e Telegram. O nível mais alto continua obrigatório. O problema observado em 14h33m20s BRT foi a evidência principal de Atenção vencer em 6min40s, embora outra evidência **já elegível do mesmo nível** permanecesse válida. A proposta não prolonga relógio, não cria candidato, não muda faixas, não confere probabilidade ou precedência normativa a uma fonte e não autoriza selecionar nível inferior. Preserva o conjunto e a ordem originais das evidências, inclusive medições que motivavam a escolha anterior.
+
+## Replay descritivo
+
+União deduplicada por generated_at das avaliações de multisource_history.json nos cinco artefatos 15754213075, 15757171913, 15756948779, 15757713099 e 15758519068. Janela efetiva 03/12 00:03:21–18:28:47 UTC. 52 avaliações distintas (não independentes). Reproduzido o nível, basis e validade anteriores em 52/52. Para cada geração, comparar apenas candidatos válidos, ordenar por nível, depois por min(valid_until, generated_at+120min), com empate estável na ordem original. Computar minutos úteis sem substituir valid_until. 52/52 níveis idênticos; 7/52 (13,46%) aumentariam a validade útil; 3/52 com validade <30 min na regra anterior e 0/52 na simulação. Ganhos ocorreram em 4 casos de avisos INMET e 3 de rajada prevista em vez de rajada observada. Caso 14h33: 6min40s → 120min úteis, previsão já elegível até 22h30 (prazo real preservado). Isso não é redução medida de indisponibilidade, não é validação física e a amostra não cobre todos os níveis. Não afirmar que o Telegram teria enviado alertas.
+
+## Implementação candidata
+
+Desempate na geração, em risk_classification.py, com marcador auditável evidence_selection=highest_level_then_effective_validity_stable_v1; produto legado sem marcador mantém seleção anterior, marcador desconhecido rejeitado na validação do produtor. O prazo de duas horas serve **somente à comparação**; a saída usa exatamente reason, basis e valid_until do candidato vencedor. Candidatos, requisitos, cobertura, pesos, regras e publication_policy v1 inalterados. O teto global segue no consumidor; não mudar frontend/Telegram para escolher alternativa. Se ambos os candidatos cobrem as duas horas, preservar precedência original, inclusive quando um aviso tem prazo muito maior. Se somente o candidato mais grave expira antes da coleta, aceitar lacuna, jamais manter artificialmente nem preferir nível inferior.
+
+Impacto explícito: o motivo destacado pode passar de medição para previsão ou de um aviso a outro de mesmo nível; ambas as evidências continuam nos detalhes. Não é ranking de confiança ou de urgência e não substitui comunicação oficial. O Telegram extrai todas as evidências válidas do nível publicado; a seleção de motivo não deve mudar essa extração. Revisar testes do consumidor em cenário não-primeiro candidato e rejeição no vencimento; não enviar mensagens artificiais.
+
+Gate: CI do head, revisão de compatibilidade do navegador e Telegram, replay de artefatos reais e decisão explícita sobre a mudança de apresentação antes de promover para produção. Preservar A03 fail-closed. Rollback: revert do PR; snapshots anteriores mantêm marcador/relógio registrado, não reescrever históricos. Não iniciar nova coleta para obter amostra. Referência #91 e nota A03.
+
+## Revisão de apresentação — 03/12/2026
+
+O head 3bc68c74c3f7403054fc47240fc03b169ea35ac3 passou CI 47179084464 e UX 47179084215 (oito conjuntos Chromium); Telegram #13 passou 74 testes em 47178945109. Identificou-se um problema preexistente na interface: o resumo detalhado chamava de validade da classificação o prazo individual do candidato, ainda que o teto de 120 min da publicação fosse anterior. No artefato ordinário 15764323810, geração 16h33m14s BRT, o candidato principal vence 04/12 00h30 BRT, mas a classificação não pode permanecer apresentada após 18h33m14s BRT. O novo desempate aumenta a relevância de distinguir esses relógios.
+
+Complemento: helper de apresentação calcula min(valid_until original, generated_at + maximum_age_minutes) exclusivamente quando a política publicada é válida e o nível está ativo. O resumo de Dados e fontes e o diálogo da inicial exibem o limite da classificação; cada referência continua com prazo original. Não altera validade de aceitação, tolerância, motivo, risco, ordem de evidências, produto JSON, relógios, regras ou Telegram. Legado sem política mantém a apresentação anterior. Testes Node e Chromium conferem prazo efetivo, prazo individual, vencimento e ausência de reclassificação; cache-busters atualizados.
+
+Decisão técnica: a proposta é admissível como desempate de apresentação entre candidatos já elegíveis de igual nível, com a condição de preservar a distinção dos relógios e tornar a medição original consultável. Não se trata de nova regra normativa ou de preferência meteorológica por previsão. A integração depende dos checks do head reconciliado, auditoria da publicação real e possibilidade de reversão isolada.

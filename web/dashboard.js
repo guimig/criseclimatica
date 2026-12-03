@@ -723,11 +723,13 @@ function renderHomeNotices() {
 }
 let riskExplanationKey=null;
 function renderRiskExplanation(force=false) {
-  const presentation=riskPresentation(panel.data),product=panel.data?.risk_classification;
+  const now=Date.now(),presentation=riskPresentation(panel.data,now),product=panel.data?.risk_classification;
   const candidates=Array.isArray(product?.candidates)?product.candidates.filter(Boolean):[],requirements=Array.isArray(product?.requirements)?product.requirements.filter(Boolean):[];
   const key=JSON.stringify([panel.data?.generated_at,presentation.color,presentation.reason,candidates.map(c=>Date.now()<Date.parse(c.valid_until)),requirements.map(r=>r.available&&Date.now()<Date.parse(r.valid_until))]);
   if(!force&&key===riskExplanationKey)return;riskExplanationKey=key;
   const body=el('dialog-content');body.replaceChildren();body.append(node('h3','',riskNames[presentation.color]||presentation.title));paragraph(body,presentation.reason);
+  const deadline=presentation.active&&typeof WeatherSynthesis!=='undefined'?WeatherSynthesis.riskPublicationDeadline?.(product,now):null;
+  if(deadline)paragraph(body,'Classificação válida até '+date(deadline)+(Date.parse(deadline)<Date.parse(product.valid_until)?' (limite de atualização).':'.'),'small');
   const rawLevels=product?.levels||panel.data?.protocol?.levels,levels=Array.isArray(rawLevels)?rawLevels.filter(Boolean):[];
   const criterion=levels.find(l=>l.id===presentation.color)?.criterion;
   if(criterion){body.append(node('h3','','Critério utilizado'));paragraph(body,criterion);}

@@ -5,7 +5,7 @@ from copy import deepcopy
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
-from observatorio.risk_classification import classify,evaluate,validate_product
+from observatorio.risk_classification import classify,evaluate,validate_product,history_snapshot,EVIDENCE_SELECTION
 from observatorio.analysis import iso
 from observatorio.multisource import evidence
 NOW=datetime(2026,11,11,1,tzinfo=timezone.utc);STAMP=iso(NOW)
@@ -129,6 +129,50 @@ class RiskTests(unittest.TestCase):
     def test_past_reported_notice_date_does_not_leave_attention_permanently(self):
         d=fixture();d['inmet_context']['notices']=[{'id':'old','type':'Tempestade','lifecycle':'unverified','window_as_reported':'01/11/2026 00:00 — 01/11/2026 23:59','municipalities':[{'location_id':'araquari'}]}]
         self.assertEqual(classify(d,{},STAMP)['level'],'verde')
+
+    def test_same_level_uses_longer_effective_validity_without_rewriting_evidence(self):
+        d=fixture()
+        short={**evidence('ifc','ifc-araquari','gust_kmh',50,STAMP,unit='km/h'),'band':1,
+               'valid_until':iso(NOW+timedelta(minutes=7))}
+        long={**evidence('model','model','gust_kmh',51,STAMP,unit='km/h'),'band':1,
+              'nature':'forecast','valid_until':iso(NOW+timedelta(hours=4))}
+        d['synthesis']['signals']=[short,long]
+        r=classify(d,{},STAMP);validate_product(r)
+        self.assertEqual(r['evidence_selection'],EVIDENCE_SELECTION)
+        self.assertEqual(r['level'],'amarelo')
+        self.assertEqual(r['valid_until'],long['valid_until'])
+        self.assertIn('previstas',r['reason'])
+        self.assertEqual([c['evidence'] for c in r['candidates']],[[short],[long]])
+        self.assertEqual(history_snapshot(r)['evidence_selection'],EVIDENCE_SELECTION)
+        old=deepcopy(r);old.pop('evidence_selection')
+        old.update(evaluate(old,STAMP));validate_product(old)
+        self.assertEqual(old['valid_until'],short['valid_until'])
+        tampered=deepcopy(r);tampered.update(evaluate(old,STAMP))
+        with self.assertRaisesRegex(ValueError,'differs'):validate_product(tampered)
+        for invalid in (None,'unsupported'):
+            bad=deepcopy(r);bad['evidence_selection']=invalid
+            with self.assertRaisesRegex(ValueError,'selection policy'):validate_product(bad)
+
+    def test_same_level_stable_when_both_cover_snapshot_limit(self):
+        d=fixture()
+        d['synthesis']['signals']=[
+            {**evidence('ifc','ifc-araquari','gust_kmh',50,STAMP,unit='km/h'),'band':1,'valid_until':iso(NOW+timedelta(hours=2))},
+            {**evidence('model','model','gust_kmh',51,STAMP,unit='km/h'),'band':1,'nature':'forecast','valid_until':iso(NOW+timedelta(hours=6))}]
+        r=classify(d,{},STAMP);validate_product(r)
+        self.assertIn('observadas',r['reason'])
+        self.assertEqual(r['valid_until'],iso(NOW+timedelta(hours=2)))
+
+    def test_higher_level_never_loses_to_longer_lower_candidate(self):
+        d=fixture()
+        d['synthesis']['signals']=[{**evidence('ifc','ifc-araquari','gust_kmh',50,STAMP,unit='km/h'),'band':1,
+                                  'valid_until':iso(NOW+timedelta(hours=6))}]
+        d['synthesis']['notices']=[{'source':'INMET','title':'Tempestade','assessment_text':'Tempestade severa iminente com ameaça à vida.',
+             'start_at':STAMP,'end_at':iso(NOW+timedelta(minutes=3)),'valid_until':iso(NOW+timedelta(minutes=3))}]
+        r=classify(d,{},STAMP);validate_product(r)
+        self.assertEqual(r['level'],'vermelho')
+        self.assertEqual(r['valid_until'],iso(NOW+timedelta(minutes=3)))
+        # This is a producer evaluation at a new instant, not a consumer policy.
+        self.assertEqual(evaluate(r,iso(NOW+timedelta(minutes=3)))['level'],'amarelo')
 
     def test_validator_refuses_unsubstantiated_level(self):
         r=classify(fixture(),{},STAMP);r['level']='vermelho'
