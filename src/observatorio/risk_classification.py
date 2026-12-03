@@ -13,6 +13,7 @@ VERSION = 'araquari-risk-v5'
 PUBLICATION_POLICY = {'version':1,'maximum_age_minutes':120,'future_tolerance_minutes':5,
                       'expired_snapshot':'no_automatic_reclassification',
                       'retained_notices':'separate_unconfirmed_official_context'}
+EVIDENCE_SELECTION = 'highest_level_then_effective_validity_stable_v1'
 PENDING_NOTICE_HOURS = 3
 ORDER = {level['id']: i for i, level in enumerate(LEVELS)}
 NAMES = {level['id']: level['name'] for level in LEVELS}
@@ -32,7 +33,18 @@ RULES = {
 def evaluate(product, stamp):
     now = moment(stamp)
     valid = [c for c in product['candidates'] if moment(c.get('valid_until')) and now < moment(c['valid_until'])]
-    chosen = max(valid, key=lambda c: ORDER[c['level']]) if valid else None
+    selection = product.get('evidence_selection')
+    if selection == EVIDENCE_SELECTION:
+        # Compare useful validity only among candidates of the highest level.
+        # Beyond the snapshot age limit, a later expiry offers no advantage.
+        # max preserves the original order for equal effective validity.
+        useful_until = now + timedelta(minutes=PUBLICATION_POLICY['maximum_age_minutes'])
+        chosen = max(valid, key=lambda c: (ORDER[c['level']], min(moment(c['valid_until']), useful_until))) if valid else None
+    elif selection is None and 'evidence_selection' not in product:
+        # Historical products retain their original first-candidate selection.
+        chosen = max(valid, key=lambda c: ORDER[c['level']]) if valid else None
+    else:
+        raise ValueError('Invalid risk evidence selection policy')
     if chosen:
         return {'level': chosen['level'], 'name': NAMES[chosen['level']], 'reason': chosen['reason'],
                 'basis': chosen['basis'], 'valid_until': chosen['valid_until']}
@@ -232,6 +244,7 @@ def classify(dashboard, detail, stamp):
     product = {'schema_version': 1, 'method_version': VERSION, 'generated_at': stamp,
                'kind': 'consultative_risk_level_not_official_decision', 'official_level': None,
                'publication_policy': dict(PUBLICATION_POLICY),
+               'evidence_selection': EVIDENCE_SELECTION,
                'candidates': sorted(candidates, key=lambda c: ORDER[c['level']], reverse=True),
                'quantitative_context': synthesis.get('daily_quantitative', []),
                'requirements': requirements, 'warning_sources': warning_sources, 'qualitative_forecast': qualitative,
@@ -267,7 +280,7 @@ def validate_product(data):
 def history_snapshot(product):
     """Bounded audit record; current dashboard keeps complete supporting data."""
     from copy import deepcopy
-    keys=('generated_at','method_version','level','name','basis','valid_until','kind','official_level','coverage','information_sufficiency')
+    keys=('generated_at','method_version','evidence_selection','level','name','basis','valid_until','kind','official_level','coverage','information_sufficiency')
     result={k:deepcopy(product[k]) for k in keys if k in product}
     result['record_kind']='classification_summary_with_evidence_references'
     result['candidates']=[]

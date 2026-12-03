@@ -94,6 +94,19 @@ assert.equal(coverageSummary({...coverageProduct,publication_policy:policy},now,
 assert.equal(coverageSummary({...coverageProduct,publication_policy:policy},now+7200001,true).status,'stale');
 const sameReason={...orange,valid_until:until};
 assert.equal(riskDetailModel({...snapshot,candidates:[sameReason,orange]},now).validUntil,orange.valid_until);
+// A producer may select a non-first candidate of exactly the same level.
+// Consumers still honor the one selected and never substitute another.
+const shortYellow={...lower,reason:'Observação recente.',valid_until:new Date(now+60000).toISOString()};
+const longYellow={...lower,reason:'Previsão válida.',valid_until:new Date(now+14400000).toISOString()};
+const sameLevelSnapshot={...snapshot,evidence_selection:'highest_level_then_effective_validity_stable_v1',
+  level:longYellow.level,basis:longYellow.basis,reason:longYellow.reason,valid_until:longYellow.valid_until,
+  candidates:[shortYellow,longYellow]};
+assert.equal(riskLevel(sameLevelSnapshot,now+60000).active,'amarelo');
+assert.equal(riskLevel(sameLevelSnapshot,now+60000).reason,longYellow.reason);
+assert.equal(riskDetailModel(sameLevelSnapshot,now+60000).validUntil,longYellow.valid_until);
+assert.equal(riskLevel(sameLevelSnapshot,now+7200001).active,null);
+const selectedShort={...sameLevelSnapshot,reason:shortYellow.reason,valid_until:shortYellow.valid_until};
+assert.equal(riskLevel(selectedShort,now+60000).active,null);
 // Home and details use the same snapshot even if the contextual forecast has expired.
 global.WeatherSynthesis=window.WeatherSynthesis;
 // Load the CommonJS functions without booting the browser dashboard in a stub DOM.
