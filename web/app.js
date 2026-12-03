@@ -131,6 +131,10 @@ async function readJson(url) {
     return await response.json();
   } finally { clearTimeout(timeout); }
 }
+function readLatest(){
+  const read=()=>readJson('./data/latest.json');
+  return typeof PublicationRefresh!=='undefined'&&typeof PublicationRefresh.shareLatest==='function'?PublicationRefresh.shareLatest(read):read();
+}
 function publicationMatches(payload, overview) {
   if(!payload||typeof payload!=='object'||payload.fixture_mode)return false;
   // A versioned manifest requires every component from that same artifact.
@@ -1094,7 +1098,7 @@ async function boot({reuseManifest=false,manifest=null,force=false,followAnchor=
   resetBusyTopics();markTopic(topic,true,!wasRendered);
   $('location-select').disabled=true;setStatus('Consultando dados publicados...', '');
   try{
-    const overview=manifest||(reuseManifest&&oldOverview)||await readJson('./data/latest.json');
+    const overview=manifest||(reuseManifest&&oldOverview)||await readLatest();
     if(!overview||!Array.isArray(overview.locations)||!overview.locations.length||overview.schema_version!==1||overview.fixture_mode
       ||!Number.isFinite(Date.parse(overview.generated_at))||Date.parse(overview.generated_at)>Date.now()+600000)throw Error('Invalid or test dataset');
     if(overview.publication_at!==undefined&&overview.publication_at!==overview.generated_at)throw Error('Invalid publication identity');
@@ -1163,7 +1167,7 @@ function refreshAges() {
   if(needsMunicipalDetail(topic))renderDetail();
 }
 const publicationRefresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({
-  getVersion:()=>state.overview?.generated_at,readLatest:()=>readJson('./data/latest.json'),
+  getVersion:()=>state.overview?.generated_at,readLatest,
   needsReload:()=>state.incompletePublication||(needsMunicipalDetail()&&state.detailRetry),
   reload:latest=>state.topicLoading?true:boot({manifest:latest}),
   isVisible:()=>!document.hidden&&!state.topicLoading,onError:()=>{state.manifestFailed=true;state.incompletePublication=true;setStatus('Falha ao consultar novas publicações; nova tentativa automática.', 'warning');}}):null;

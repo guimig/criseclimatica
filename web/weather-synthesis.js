@@ -321,10 +321,14 @@
       &&omittedSeries.every((path,index)=>path===d.omitted_paths[index])
       &&!owns(feed,'forecast_series')&&!owns(feed.synthesis,'observation_history')&&!owns(feed.synthesis,'campus_history');
   }
-  async function readDetailJson(path){
+  async function fetchDetailJson(path){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     try{const r=await fetch(path,{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json();}
     finally{clearTimeout(timer);}
+  }
+  function readDetailJson(path){
+    const read=()=>fetchDetailJson(path);
+    return path==='./data/latest.json'&&typeof PublicationRefresh!=='undefined'&&typeof PublicationRefresh.shareLatest==='function'?PublicationRefresh.shareLatest(read):read();
   }
   async function loadDetailPublication(read=readDetailJson,now=Date.now(),{previous=null,previousVersion=null,force=false}={}){
     const latest=await read('./data/latest.json');

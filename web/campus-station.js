@@ -42,6 +42,10 @@
     try {const response = await fetch(path, {cache: 'no-store', signal: controller.signal}); if (!response.ok) throw new Error('HTTP '+response.status); return await response.json();}
     finally {clearTimeout(timeout);}
   }
+  function readLatest(){
+    const read=()=>json('./data/latest.json');
+    return typeof PublicationRefresh!=='undefined'&&typeof PublicationRefresh.shareLatest==='function'?PublicationRefresh.shareLatest(read):read();
+  }
   function bounds() {return [Date.parse(feed?.window_start), Math.min(Date.now(), Date.parse(feed?.window_end))];}
   const period = el('campus-period');
   function suspect(key,point) {
@@ -143,7 +147,7 @@
   async function load(publication) {
     if (!visible() || busy) return false; busy=true;
     try {
-      const latest=publication || await json('./data/latest.json');
+      const latest=publication || await readLatest();
       if(latest.schema_version!==1 || latest.fixture_mode || !Number.isFinite(Date.parse(latest.generated_at)) || Date.parse(latest.generated_at)>Date.now()+600000)throw new Error('Invalid manifest');
       if(feed && Date.parse(latest.generated_at)<Date.parse(feed.publication_at))return false;
       const next=validate(await json('./data/campus_station.json'),latest.generated_at);
@@ -154,7 +158,7 @@
   period?.addEventListener('change',renderChart);
   let chartWidth=0;
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(entries=>{const width=Math.round(entries[0].contentRect.width);if(width>0&&width!==chartWidth){chartWidth=width;renderChart();}}).observe(el('campus-plot'));
-  const refresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({getVersion:()=>feed?.publication_at,readLatest:()=>json('./data/latest.json'),reload:publication=>visible()&&!busy?load(publication):true,needsReload:()=>failed,isVisible:()=>visible()&&!busy,onError:()=>{failed=true;render();},onSuccess:()=>{failed=false;render();}}):null;
+  const refresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({getVersion:()=>feed?.publication_at,readLatest,reload:publication=>visible()&&!busy?load(publication):true,needsReload:()=>failed,isVisible:()=>visible()&&!busy,onError:()=>{failed=true;render();},onSuccess:()=>{failed=false;render();}}):null;
   function activate(){
     if(!visible()||busy)return;
     if(!feed){load();return;}

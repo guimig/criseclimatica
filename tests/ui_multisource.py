@@ -269,7 +269,18 @@ def main():
                 page.close();distribution_requests.clear()
                 cache_page=context.new_page();cache_page.on('pageerror',lambda e:errors.append(str(e)))
                 cache_page.clock.install(time=now)
-                cache_page.goto(url+'dados.html?scenario=summary-cache')
+                # Hold the shared initial manifest while both deferred
+                # consumers boot. Only the active transfer may be reused.
+                pending_manifests=[]
+                manifest_pattern='**/data/latest.json'
+                cache_page.route(manifest_pattern,lambda route:pending_manifests.append(route))
+                with cache_page.expect_request(lambda r: '/data/latest.json' in r.url):
+                    cache_page.goto(url+'dados.html?scenario=summary-cache',wait_until='domcontentloaded')
+                cache_page.wait_for_function('state.topicLoading')
+                cache_page.wait_for_timeout(100)
+                assert len(pending_manifests)==1,len(pending_manifests)
+                pending_manifests[0].fulfill(json=manifest)
+                cache_page.unroute(manifest_pattern)
                 cache_page.locator('#risk-classification-detail .risk-level-name').wait_for()
                 cache_page.wait_for_function('!state.topicLoading')
                 assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Atenção'
