@@ -143,7 +143,7 @@ def main():
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 page.screenshot(path=str(OUTPUT/f'multisource-home-{theme}-{width}.png'),full_page=True)
             distribution_requests.clear()
-            page.goto(url+'dados.html');page.locator('#weather-synthesis-detail .synthesis-daily').wait_for()
+            page.goto(url+'dados.html');page.locator('#local-synthesis-overview > summary').wait_for()
             assert distribution_requests==['dashboard_summary.json'],distribution_requests
             assert not page.locator('#operational-health-panel').evaluate('el=>el.open')
             assert not page.locator('#verification-panel').evaluate('el=>el.open')
@@ -188,11 +188,20 @@ def main():
             finally:
                 manifest['locations']=saved_locations
             page.goto(url+'dados.html')
-            page.locator('#weather-synthesis-detail .synthesis-daily').wait_for()
+            page.locator('#local-synthesis-overview > summary').wait_for()
             page.wait_for_function('!state.topicLoading&&!state.incompletePublication')
             page.locator('#tab-overview').click()
-            assert 'INMET' in page.locator('#weather-synthesis-detail').inner_text()
-            assert 'Classificação de risco' in page.locator('#weather-synthesis-detail').inner_text()
+            intro=page.locator('#weather-synthesis-detail')
+            overview=page.locator('#local-synthesis-overview')
+            assert not overview.evaluate('el=>el.open')
+            assert not overview.locator('.synthesis-grid').is_visible()
+            assert not overview.locator('.synthesis-daily').is_visible()
+            assert page.locator('#location-select').is_visible()
+            assert 'Classificação de risco' in intro.inner_text()
+            initial_height=intro.bounding_box()['height']
+            assert initial_height < (370 if width<=390 else 270),initial_height
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            page.screenshot(path=str(OUTPUT/f'synthesis-collapsed-{width}.png'),full_page=True)
             risk=page.locator('#risk-classification-detail')
             assert risk.locator('.risk-level-name').inner_text()=='Atenção'
             assert not risk.evaluate('el=>el.open')
@@ -217,9 +226,26 @@ def main():
             assert risk.locator('[data-risk-panel="criteria"]').evaluate('el=>el.open')
             risk.locator(':scope > summary').click()
             assert not risk.evaluate('el=>el.open')
-            assert '4 estações' in page.locator('#weather-synthesis-detail').inner_text()
+            assert not overview.evaluate('el=>el.open')
+            overview.locator(':scope > summary').focus();page.keyboard.press('Enter')
+            assert overview.evaluate('el=>el.open')
+            assert overview.locator('.synthesis-daily').is_visible()
+            assert 'INMET' in overview.inner_text()
+            assert '4 estações' in overview.inner_text()
+            assert intro.bounding_box()['height']>initial_height+100
+            group=overview.locator('[data-synthesis-panel="forecast-agreement"]')
+            group.locator(':scope > summary').click()
+            assert group.evaluate('el=>el.open')
+            overview.evaluate("el=>el.dataset.refreshProbe='before'")
+            with page.expect_response(lambda r: '/data/dashboard_summary.json' in r.url):page.locator('#reload').click()
+            page.wait_for_function("!document.getElementById('local-synthesis-overview')?.hasAttribute('data-refresh-probe')")
+            assert overview.evaluate('el=>el.open') and group.evaluate('el=>el.open')
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.screenshot(path=str(OUTPUT/f'multisource-details-{width}.png'),full_page=True)
+            overview.locator(':scope > summary').click()
+            assert not overview.evaluate('el=>el.open')
+            assert not overview.locator('.synthesis-grid').is_visible()
+            assert intro.bounding_box()['height']<=initial_height+2
             dash.clear();dash.update(deepcopy(calm))
             series_fault=True;distribution_requests.clear()
             page.goto(url);page.get_by_role('heading',name='Normalidade',exact=True).wait_for()
@@ -257,6 +283,7 @@ def main():
             page.locator('#epagri-notices .notice-entry > summary').first.click()
             assert page.get_by_role('link',name='Ler previsão completa ↗').get_attribute('href')==publication['url']
             page.goto(url+'dados.html');page.locator('#risk-classification-detail .risk-level-name').wait_for();assert page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Atenção'
+            page.locator('#local-synthesis-overview > summary').click()
             page.get_by_text('Concordância entre previsões',exact=True).click()
             assert 'divergência sobre atenção' in page.locator('#weather-synthesis-detail').inner_text()
             page.get_by_text('Temperaturas diárias por fonte',exact=True).click()
@@ -285,9 +312,15 @@ def main():
                 cache_page.wait_for_function('!state.topicLoading')
                 assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Atenção'
                 assert distribution_requests==['dashboard_summary.json'],distribution_requests
+                cache_page.locator('#local-synthesis-overview > summary').click()
+                focus_group=cache_page.locator('[data-synthesis-panel="forecast-agreement"] > summary')
+                focus_group.click()
+                focus_group.focus()
                 cache_page.locator('#risk-classification-detail').evaluate("el=>el.dataset.cacheProbe='before-poll'")
                 cache_page.clock.fast_forward(61000)
                 cache_page.wait_for_function("!document.getElementById('risk-classification-detail')?.hasAttribute('data-cache-probe')")
+                assert cache_page.locator('#local-synthesis-overview').evaluate('el=>el.open')
+                assert focus_group.evaluate('el=>el.parentElement.open&&document.activeElement===el')
                 assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Atenção'
                 assert distribution_requests==['dashboard_summary.json'],distribution_requests
                 cache_page.clock.fast_forward(3*3600000)
