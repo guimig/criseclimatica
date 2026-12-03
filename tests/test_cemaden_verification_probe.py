@@ -15,6 +15,13 @@ def raw(t,value=0,code=CODE,quality='0000'):
 
 
 class HistoricalProbeTests(unittest.TestCase):
+    def test_historical_probe_is_not_part_of_automatic_publication(self):
+        workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/pages.yml').read_text()
+        self.assertIn('scripts/audit_publication.py verify',workflow)
+        for forbidden in ('guard_cemaden_probe.py','probe_cemaden_verification.py','cemaden-history-probe-a01','probe_marker'):
+            self.assertNotIn(forbidden,workflow)
+        self.assertNotIn('actions: read',workflow)
+
     def test_aligned_raw_candidate_not_admitted_to_scores(self):
         rows=[raw(TARGET-timedelta(minutes=10*i),1) for i in range(7)]
         acc=[{'codestacao':CODE,'codibge':4201307,'acc1hr':6}]

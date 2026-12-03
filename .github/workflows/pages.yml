@@ -94,7 +94,6 @@ jobs:
     timeout-minutes: 7
     permissions:
       contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -103,28 +102,3 @@ jobs:
         env:
           PUBLICATION_AUDIT_CONTRACT: ${{ needs.build.outputs.audit_contract }}
         run: python3 scripts/audit_publication.py verify
-      - name: Guard the missed one-off historical probe
-        if: github.ref == 'refs/heads/main' && github.run_attempt == 1
-        id: probe_change
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/guard_cemaden_probe.py --github-output "$GITHUB_OUTPUT" --marker "$RUNNER_TEMP/cemaden-history-probe-a01-attempt.json"
-      - name: Reserve the sole historical probe attempt
-        if: steps.probe_change.outputs.run == 'true'
-        id: probe_marker
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: cemaden-history-probe-a01-20261202-attempt
-          path: ${{ runner.temp }}/cemaden-history-probe-a01-attempt.json
-          retention-days: 7
-          if-no-files-found: error
-      - name: Inspect exact historical rainfall via official CSV (one-off, informational)
-        if: steps.probe_change.outputs.run == 'true' && steps.probe_marker.outcome == 'success'
-        continue-on-error: true
-        env:
-          PUBLICATION_AUDIT_CONTRACT: ${{ needs.build.outputs.audit_contract }}
-          CEMADEN_PED_EMAIL: ${{ secrets.CEMADEN_PED_EMAIL }}
-          CEMADEN_PED_PASSWORD: ${{ secrets.CEMADEN_PED_PASSWORD }}
-          CEMADEN_PED_TOKEN: ${{ secrets.CEMADEN_PED_TOKEN }}
-        run: python3 scripts/probe_cemaden_verification.py --target 2026-11-29T12:00:00Z --target 2026-12-02T12:00:00Z --raw-transport csv
