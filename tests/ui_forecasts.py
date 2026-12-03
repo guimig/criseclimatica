@@ -38,8 +38,10 @@ def main():
         browser=pw.chromium.launch()
         for width in (320,390,768,1440):
             context=browser.new_context(viewport={'width':width,'height':1000})
+            requests=[]
             def route(r):
                 path=r.request.url.split('/data/')[-1].split('?')[0]
+                requests.append(path)
                 data=home.get(path) if '/dados.html' not in (r.request.headers.get('referer') or '') else details.get('data/'+path)
                 if path=='forecast_comparison.json':data=comp
                 r.fulfill(content_type='application/json',body=json.dumps(data or {}))
@@ -65,7 +67,16 @@ def main():
                         for selector in ['.level-reason','.coverage-copy','.weather-panel .chart-caption']:
                             assert page.locator(selector).first.evaluate('el=>parseFloat(getComputedStyle(el).fontSize)')>=14,selector
                     page.screenshot(path=str(OUTPUT/f'comparison-home-{theme}-{width}.png'),full_page=True)
+                requests.clear()
                 page.goto(url+'dados.html#model-comparison');page.locator('#model-comparison svg.weather-chart').wait_for()
+                page.wait_for_function('!state.topicLoading')
+                assert requests.count('forecast_comparison.json')==1,requests
+                assert 'campus_station.json' not in requests,requests
+                page.get_by_role('tab',name='Visão geral',exact=True).click()
+                page.wait_for_function('!state.topicLoading')
+                page.get_by_role('tab',name='Previsões',exact=True).click()
+                page.wait_for_function('!state.topicLoading')
+                assert requests.count('forecast_comparison.json')==1,requests
                 if page.locator('html').get_attribute('data-theme')=='dark':page.locator('#theme-toggle').click()
                 assert page.get_by_role('tab',name='Previsões',exact=True).get_attribute('aria-selected')=='true'
                 assert page.locator('#model-comparison .inmet-forecast-day').count()==2

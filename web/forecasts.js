@@ -118,34 +118,45 @@
   window.ForecastComparison={renderCompact,renderDetailed};
   const detailed=document.getElementById('model-comparison');
   if(detailed){
-    let feed=null,loading=false;
+    const visible=()=>!document.hidden&&!detailed.closest('[data-explore-panel]')?.hidden;
+    let feed=null,loading=false,failed=false;
     async function read(id){
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
       try{const r=await fetch('./data/'+id+'.json',{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json();}
       finally{clearTimeout(timer);}
     }
-    async function load(){
-      if(loading)return;loading=true;
+    async function load(publication){
+      if(!visible()||loading)return false;loading=true;
       try{
         let loaded=null;
         for(let attempt=0;attempt<2;attempt++){
-          const [data,latest]=await Promise.all([read('forecast_comparison'),read('latest')]);
+          const [data,latest]=await Promise.all([read('forecast_comparison'),!attempt&&publication?publication:read('latest')]);
           if(latest.fixture_mode||latest.schema_version!==1||!validComparison(data)||Date.parse(data.generated_at)>Date.now()+600000)throw Error('Invalid publication');
           if(latest.generated_at===data.generated_at){loaded=data;break;}
         }
         if(!loaded)throw Error('Publication mismatch');
-        if(feed&&Date.parse(loaded.generated_at)<Date.parse(feed.generated_at))return;
-        feed=loaded;renderDetailed(detailed,feed);
+        if(feed&&Date.parse(loaded.generated_at)<Date.parse(feed.generated_at))return false;
+        feed=loaded;failed=false;renderDetailed(detailed,feed);return true;
       }catch{
-        renderDetailed(detailed,feed);
+        failed=true;renderDetailed(detailed,feed);
         if(current(feed))detailed.append(dom('p','comparison-note','Falha ao buscar nova comparação; última leitura preservada com seus horários.'));
+        return false;
       }finally{loading=false;}
     }
     const refresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({
-      getVersion:()=>feed?.generated_at,readLatest:()=>read('latest'),reload:load,isVisible:()=>!document.hidden}):null;
-    load();
-    setInterval(()=>{if(feed&&!current(feed))renderDetailed(detailed,null);refresh?.check();},60000);
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh?.check();});
-    window.addEventListener('online',()=>refresh?.check());
+      getVersion:()=>feed?.generated_at,readLatest:()=>read('latest'),reload:publication=>visible()&&!loading?load(publication):true,
+      needsReload:()=>failed,isVisible:()=>visible()&&!loading}):null;
+    function activate(){
+      if(!visible()||loading)return;
+      if(!feed){load();return;}
+      if(!current(feed))renderDetailed(detailed,null);
+      if(refresh)refresh.check();else if(failed)load();
+    }
+    activate();
+    setInterval(()=>{if(!visible())return;if(feed&&!current(feed))renderDetailed(detailed,null);refresh?.check();},60000);
+    document.addEventListener('visibilitychange',activate);
+    document.addEventListener('observatorysectionchange',activate);
+    window.addEventListener('online',activate);
+    document.getElementById('reload')?.addEventListener('click',()=>{if(visible())load();});
   }
 })();

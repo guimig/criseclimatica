@@ -30,11 +30,26 @@ def main():
                 context=browser.new_context(viewport={'width':width,'height':height},color_scheme=theme)
                 data=home.copy() if page_name=='index.html' else {k.removeprefix('data/'):v for k,v in detail.items()}
                 version=data['latest.json']['generated_at'];data['campus_station.json']=campus_feed(version)
-                context.route('**/data/**',lambda route:route.fulfill(content_type='application/json',body=json.dumps(data.get(route.request.url.split('/data/')[-1].split('?')[0],{}))))
+                requests=[]
+                def route_data(route):
+                    name=route.request.url.split('/data/')[-1].split('?')[0]
+                    requests.append(name)
+                    route.fulfill(content_type='application/json',body=json.dumps(data.get(name,{})))
+                context.route('**/data/**',route_data)
                 page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 page.goto(url+page_name)
-                if page_name=='dados.html':page.get_by_role('tab',name='Medições',exact=True).click()
+                page.wait_for_function('!state.topicLoading')
+                assert 'campus_station.json' not in requests,requests
+                assert 'forecast_comparison.json' not in requests,requests
+                page.get_by_role('tab',name='Medições',exact=True).click()
                 page.locator('#campus-values strong').first.wait_for()
+                page.wait_for_function('!state.topicLoading')
+                assert requests.count('campus_station.json')==1,requests
+                page.get_by_role('tab',name='Visão geral',exact=True).click()
+                page.wait_for_function('!state.topicLoading')
+                page.get_by_role('tab',name='Medições',exact=True).click()
+                page.wait_for_function('!state.topicLoading')
+                assert requests.count('campus_station.json')==1,requests
                 page.locator('#campus-station').scroll_into_view_if_needed()
                 assert '31,01 mm' in page.locator('#campus-values').inner_text()
                 assert page.locator('#campus-plot svg').is_visible()
@@ -51,6 +66,15 @@ def main():
                 check_style_system(page)
                 assert not errors,errors
                 page.screenshot(path=str(OUTPUT/f'campus-{page_name}-{width}-{theme}.png'))
+                # A manual refresh of another topic must not load the campus payload.
+                page.get_by_role('tab',name='Visão geral',exact=True).click()
+                page.wait_for_function('!state.topicLoading')
+                before=requests.count('campus_station.json')
+                page.locator('#reload').click()
+                page.wait_for_function('!state.topicLoading')
+                assert requests.count('campus_station.json')==before,requests
+                page.get_by_role('tab',name='Medições',exact=True).click()
+                page.wait_for_function('!state.topicLoading')
                 # Expired observations retain their original time and are explicit.
                 old=campus_feed(version)
                 for metric in old['metrics'].values():metric['latest']['time']=(datetime.now(timezone.utc)-timedelta(hours=4)).isoformat()

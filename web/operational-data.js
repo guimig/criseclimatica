@@ -106,7 +106,11 @@
     document.getElementById('reload')?.addEventListener('click',load);
     setInterval(load,60000);
     document.addEventListener('visibilitychange',load);
+    document.addEventListener('observatorysectionchange',load);
     window.addEventListener('online',load);
+    // The hash handler can already have opened an ancestor disclosure before
+    // this module is attached. The same visibility/expanded guard applies.
+    if(panel.open)load();
   }
   window.OperationalData={matches,healthRows,verificationRows,cadenceSummary};
   attach('operational-health-panel','operational-health-data','system_health_published','./data/system_health.json','araquari_system_health_not_meteorological_risk','health');
