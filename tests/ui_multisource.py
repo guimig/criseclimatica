@@ -8,7 +8,7 @@ from ui_details import datasets
 from ui_forecasts import comparison_fixture
 from observatorio.forecast_comparison import merge_archive
 from observatorio.risk_classification import classify
-from observatorio.multisource import build, STATIONS
+from observatorio.multisource import build, STATIONS, evidence
 from observatorio.dashboard import gauge_distribution
 from observatorio.dashboard_distribution import project
 from observatorio.dashboard_series import project as project_series
@@ -56,6 +56,20 @@ def main():
     calm=deepcopy(original);calm.update(synthesis=calm_synth,forecast=calm_synth['selected_forecast'],forecast_series=calm_detail['hourly'])
     calm['risk_classification']=classify(calm,calm_detail,stamp);calm_synth['risk_classification']=calm['risk_classification']
     assert calm['risk_classification']['level']=='verde'
+    # The producer's same-level tie-break may choose a later-listed forecast.
+    # Keep the original measurement visible in evidence details.
+    same_level=deepcopy(calm)
+    short={**evidence('ifc','ifc-araquari','gust_kmh',50,stamp,unit='km/h'),'band':1,
+           'valid_until':iso(now+timedelta(minutes=7))}
+    long={**evidence('Open-Meteo','model','gust_kmh',51,stamp,unit='km/h'),'band':1,
+          'nature':'forecast','valid_until':iso(now+timedelta(hours=4))}
+    same_level['synthesis']['signals']=[short,long]
+    chosen=classify(same_level,calm_detail,stamp)
+    assert chosen['level']=='amarelo' and chosen['valid_until']==long['valid_until']
+    assert chosen['candidates'][0]['valid_until']==short['valid_until']
+    assert chosen['candidates'][1]['valid_until']==long['valid_until']
+    same_level['risk_classification']=chosen
+    same_level['synthesis']['risk_classification']=chosen
     qualitative=deepcopy(calm)
     qs,_,qd=build(qualitative,primary,calm_c,{}, {'records':[]},comp['inmet'],{},stamp)
     qualitative.update(synthesis=qs,forecast=qs['selected_forecast'],forecast_series=qd['hourly'])
@@ -334,6 +348,32 @@ def main():
                 assert distribution_requests==['dashboard_summary.json','dashboard_summary.json'],distribution_requests
                 assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Atualização necessária'
                 cache_page.close()
+                # Isolated clock, actual producer-selected candidate, both pages.
+                dash.clear();dash.update(deepcopy(same_level))
+                selection_page=context.new_page()
+                selection_page.on('pageerror',lambda e:errors.append(str(e)))
+                selection_page.clock.install(time=now)
+                selection_page.goto(url)
+                selection_page.get_by_role('heading',name='Atenção',exact=True).wait_for()
+                assert chosen['reason'] in selection_page.locator('#level-reason').inner_text()
+                selection_page.goto(url+'dados.html')
+                selection_panel=selection_page.locator('#risk-classification-detail')
+                selection_panel.locator('.risk-level-name').wait_for()
+                assert selection_panel.locator('.risk-summary-reason').inner_text()==chosen['reason']
+                selection_panel.locator(':scope > summary').click()
+                current=selection_panel.locator('[data-risk-panel="evidence"]')
+                assert chosen['candidates'][0]['reason'] in current.inner_text()
+                assert chosen['reason'] in current.inner_text()
+                selection_page.clock.fast_forward(8*60000)
+                expired=selection_panel.locator('[data-risk-panel="expired"]')
+                expired.wait_for()
+                assert selection_panel.locator('.risk-level-name').inner_text()=='Atenção'
+                assert selection_panel.locator('.risk-summary-reason').inner_text()==chosen['reason']
+                assert chosen['candidates'][0]['reason'] not in current.inner_text()
+                expired.locator(':scope > summary').click()
+                assert chosen['candidates'][0]['reason'] in expired.inner_text()
+                assert selection_page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+                selection_page.close()
                 assert not errors,errors
             context.close()
         browser.close()
