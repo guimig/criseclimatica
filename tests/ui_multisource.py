@@ -280,14 +280,15 @@ def main():
                 assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Atenção'
                 assert distribution_requests==['dashboard_summary.json'],distribution_requests
                 cache_page.clock.fast_forward(3*3600000)
-                cache_page.wait_for_function("document.querySelector('#risk-classification-detail .risk-level-name')?.textContent==='Sem classificação'")
+                cache_page.wait_for_function("document.querySelector('#risk-classification-detail .risk-level-name')?.textContent==='Atualização necessária'")
+                assert 'Classificação publicada vencida' in cache_page.locator('#risk-classification-detail').inner_text()
                 assert distribution_requests==['dashboard_summary.json'],distribution_requests
                 # Explicit refresh must still revalidate the product, even at
                 # the same generation. The expired classification stays expired.
                 with cache_page.expect_response(lambda r: '/data/dashboard_summary.json' in r.url):
                     cache_page.locator('#reload').click()
                 assert distribution_requests==['dashboard_summary.json','dashboard_summary.json'],distribution_requests
-                assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Sem classificação'
+                assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Atualização necessária'
                 cache_page.close()
                 assert not errors,errors
             context.close()
