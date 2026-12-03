@@ -262,7 +262,35 @@ def main():
             page.get_by_text('Temperaturas diárias por fonte',exact=True).click()
             assert 'INMET: 16–25 °C' in page.locator('#weather-synthesis-detail').inner_text()
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            assert not errors,errors;context.close()
+            assert not errors,errors
+            if width==390:
+                # Separate document and controlled clock: the minute poll must
+                # repaint the age-dependent risk without requesting the summary.
+                page.close();distribution_requests.clear()
+                cache_page=context.new_page();cache_page.on('pageerror',lambda e:errors.append(str(e)))
+                cache_page.clock.install(time=now)
+                cache_page.goto(url+'dados.html?scenario=summary-cache')
+                cache_page.locator('#risk-classification-detail .risk-level-name').wait_for()
+                cache_page.wait_for_function('!state.topicLoading')
+                assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Atenção'
+                assert distribution_requests==['dashboard_summary.json'],distribution_requests
+                cache_page.locator('#risk-classification-detail').evaluate("el=>el.dataset.cacheProbe='before-poll'")
+                cache_page.clock.fast_forward(61000)
+                cache_page.wait_for_function("!document.getElementById('risk-classification-detail')?.hasAttribute('data-cache-probe')")
+                assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Atenção'
+                assert distribution_requests==['dashboard_summary.json'],distribution_requests
+                cache_page.clock.fast_forward(3*3600000)
+                cache_page.wait_for_function("document.querySelector('#risk-classification-detail .risk-level-name')?.textContent==='Sem classificação'")
+                assert distribution_requests==['dashboard_summary.json'],distribution_requests
+                # Explicit refresh must still revalidate the product, even at
+                # the same generation. The expired classification stays expired.
+                with cache_page.expect_response(lambda r: '/data/dashboard_summary.json' in r.url):
+                    cache_page.locator('#reload').click()
+                assert distribution_requests==['dashboard_summary.json','dashboard_summary.json'],distribution_requests
+                assert cache_page.locator('#risk-classification-detail .risk-level-name').inner_text()=='Sem classificação'
+                cache_page.close()
+                assert not errors,errors
+            context.close()
         browser.close()
     print('Multisource browser checks passed: home/details, mobile/desktop, INMET, equal stations, fallback and themes.')
 
