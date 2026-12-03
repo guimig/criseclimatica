@@ -107,6 +107,8 @@ def main():
                         panel.locator('details').evaluate_all("els=>els.forEach(el=>el.open=false)")
                 page.get_by_role('tab',name='Previsões',exact=True).click()
                 page.locator('#chart svg').wait_for()
+                hint=page.locator('.chart-panel .chart-hint').inner_text()
+                assert all(key in hint for key in ('Tab','setas','Enter','Esc')),hint
                 page.locator('#chart svg').focus();page.keyboard.press('Home')
                 assert page.locator('#detail-chart-tooltip').is_visible()
                 page.locator('#location-select').select_option('joinville')
@@ -114,8 +116,19 @@ def main():
                 assert 'Araquari' in page.locator('#place-subtitle').inner_text()
                 page.locator('#location-select').select_option('araquari')
                 page.get_by_role('tab',name='Avisos',exact=True).click()
-                page.get_by_role('tab',name='Avisos',exact=True).focus();page.keyboard.press('ArrowRight')
+                page.get_by_role('tab',name='Avisos',exact=True).focus()
+                assert page.locator('#explore-tabs').get_attribute('aria-orientation')==('horizontal' if width<=900 else 'vertical')
+                page.keyboard.press('ArrowDown' if width<=900 else 'ArrowRight')
+                assert page.get_by_role('tab',name='Avisos',exact=True).get_attribute('aria-selected')=='true'
+                page.keyboard.press('ArrowRight' if width<=900 else 'ArrowDown')
                 assert page.get_by_role('tab',name='Histórico e redes',exact=True).get_attribute('aria-selected')=='true'
+                assert page.evaluate("document.activeElement.id")=='tab-history'
+                selected_url=page.url
+                page.locator('a.skip-link').focus();page.keyboard.press('Enter')
+                assert page.evaluate("document.activeElement.id")=='main'
+                assert page.url==selected_url
+                assert page.get_by_role('tab',name='Histórico e redes',exact=True).get_attribute('aria-selected')=='true'
+                assert page.locator('[data-explore-panel]:visible').count()==1
                 page.go_back()
                 assert page.get_by_role('tab',name='Avisos',exact=True).get_attribute('aria-selected')=='true'
                 page.goto(url+'dados.html#defesa-title')
