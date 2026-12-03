@@ -170,7 +170,7 @@ def main():
             # manifest contract fails; do not mistake hidden panels for absence.
             saved_locations=manifest.pop('locations')
             try:
-                page.goto(url+'dados.html#operational-health-panel')
+                page.goto(url+'dados.html?scenario=invalid-sources#operational-health-panel')
                 page.wait_for_function('!state.topicLoading&&state.manifestFailed')
                 assert page.locator('#explore-sources').get_attribute('data-topic-blocked')=='true'
                 assert page.locator('#operational-health-panel > summary').is_visible()
@@ -178,7 +178,7 @@ def main():
                     page.locator('#operational-health-panel > summary').click()
                 page.locator('#operational-health-data tbody tr').first.wait_for()
                 assert not page.locator('#source-health').is_visible()
-                page.goto(url+'dados.html#verification-panel')
+                page.goto(url+'dados.html?scenario=invalid-forecast#verification-panel')
                 page.wait_for_function('!state.topicLoading&&state.manifestFailed')
                 assert page.locator('#verification-panel > summary').is_visible()
                 if not page.locator('#verification-panel').evaluate('el=>el.open'):
