@@ -27,6 +27,8 @@
   if (typeof document === 'undefined') return;
   const section = document.getElementById('campus-station');
   if (!section) return;
+  // No campus payload or periodic manifest requests outside its active topic.
+  const visible=()=>!document.hidden&&!section.closest('[data-explore-panel]')?.hidden;
   const el = id => document.getElementById(id);
   const create = (tag, text, className) => {const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node;};
   const svgNode = (tag, attrs, text) => {const node = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value); if (text) node.textContent = text; return node;};
@@ -139,7 +141,7 @@
     show(selected);if(keepFocus)svg.focus();
   }
   async function load(publication) {
-    if (busy) return false; busy=true;
+    if (!visible() || busy) return false; busy=true;
     try {
       const latest=publication || await json('./data/latest.json');
       if(latest.schema_version!==1 || latest.fixture_mode || !Number.isFinite(Date.parse(latest.generated_at)) || Date.parse(latest.generated_at)>Date.now()+600000)throw new Error('Invalid manifest');
@@ -152,10 +154,17 @@
   period?.addEventListener('change',renderChart);
   let chartWidth=0;
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(entries=>{const width=Math.round(entries[0].contentRect.width);if(width>0&&width!==chartWidth){chartWidth=width;renderChart();}}).observe(el('campus-plot'));
-  const refresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({getVersion:()=>feed?.publication_at,readLatest:()=>json('./data/latest.json'),reload:load,needsReload:()=>failed,isVisible:()=>!document.hidden,onError:()=>{failed=true;render();},onSuccess:()=>{failed=false;render();}}):null;
-  setInterval(()=>{render();refresh?.check();},60000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();refresh?.check();}});
-  window.addEventListener('online',()=>refresh?.check());
-  for(const id of ['refresh','reload'])el(id)?.addEventListener('click',()=>load());
-  load();
+  const refresh=typeof PublicationRefresh!=='undefined'?PublicationRefresh.create({getVersion:()=>feed?.publication_at,readLatest:()=>json('./data/latest.json'),reload:publication=>visible()&&!busy?load(publication):true,needsReload:()=>failed,isVisible:()=>visible()&&!busy,onError:()=>{failed=true;render();},onSuccess:()=>{failed=false;render();}}):null;
+  function activate(){
+    if(!visible()||busy)return;
+    if(!feed){load();return;}
+    render();
+    if(refresh)refresh.check();else if(failed)load();
+  }
+  setInterval(()=>{if(visible()){render();refresh?.check();}},60000);
+  document.addEventListener('visibilitychange',activate);
+  document.addEventListener('observatorysectionchange',activate);
+  window.addEventListener('online',activate);
+  for(const id of ['refresh','reload'])el(id)?.addEventListener('click',()=>{if(visible())load();});
+  activate();
 })();

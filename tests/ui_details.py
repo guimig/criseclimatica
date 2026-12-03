@@ -85,7 +85,8 @@ def main():
                 page.locator('#cemaden-data .rain-station').first.wait_for()
                 page.wait_for_function('!state.topicLoading')
                 assert all(name in requests for name in ('cemaden.json','cemaden_sensors.json','observations.json','rain_gauges.json')),requests
-                assert not any(name in requests for name in ('analysis.json','coverage.json','notice_history.json','history.json','stations.json','places/araquari.json')),requests
+                assert not any(name in requests for name in ('analysis.json','coverage.json','notice_history.json','history.json','stations.json','places/araquari.json','forecast_comparison.json')),requests
+                assert 'campus_station.json' in requests,requests
                 assert page.get_by_role('tab',name='Medições',exact=True).get_attribute('aria-selected')=='true'
                 assert page.locator('[data-explore-panel]:visible').count()==1
                 assert page.locator('#cemaden-data .rain-station').count()==3
