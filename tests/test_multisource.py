@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
 from observatorio.multisource import (STATIONS, build, statistics, evidence, merge_history,
-    counter_window, local_observations, select_forecast, notices, validate_product, forecast_context)
+    counter_window, local_observations, select_forecast, notices, validate_product, forecast_context,
+    validate_history_retention, COUNTER_HISTORY_HOURS, MAX_HISTORY)
 from observatorio.unit_inference import annotate
 from observatorio.analysis import iso
 
@@ -159,6 +160,48 @@ class MultisourceTests(unittest.TestCase):
         self.assertEqual(flagged["records"],[])
         self.assertEqual(len(flagged["conflicts"]),1)
         self.assertEqual(merge_history(flagged,readings,{},STAMP)["records"],[])
+
+    def test_fine_counter_retention_preserves_reported_rows_and_conflict_veto(self):
+        def counter(t, value=1):
+            return evidence('ifc','ifc-araquari','rain_daily_mm',value,iso(t),unit='mm',method='five_minute_counter_max')
+        boundary=NOW-timedelta(hours=COUNTER_HISTORY_HOURS)
+        old=counter(boundary-timedelta(minutes=5))
+        keep=counter(boundary)
+        reported=evidence('ifc','ifc-araquari','rain_daily_mm',3,iso(NOW-timedelta(days=6)),unit='mm')
+        cemaden=evidence('cemaden','420130701A','rain_1h_mm',0,iso(NOW-timedelta(days=6)),hours=1,unit='mm')
+        old_conflict={'station':'ifc-araquari','variable':'rain_daily_mm','end_at':old['end_at'],'method':'five_minute_counter_max'}
+        legacy={'kind':'araquari_normalized_evidence_history','schema_version':1,'records':[old,keep,reported,cemaden],'conflicts':[old_conflict]}
+        result=merge_history(legacy,[],{},STAMP)
+        self.assertEqual(result['records'],[cemaden,reported,keep])
+        self.assertEqual(result['conflicts'],[old_conflict])
+        self.assertEqual(result['retention']['fine_daily_counter']['records'],1)
+        self.assertEqual(result['retention']['other']['records'],2)
+        validate_history_retention(result,STAMP)
+        self.assertEqual(merge_history(result,[],{},STAMP),result)
+        damaged=deepcopy(result);damaged['records'].append(old)
+        with self.assertRaisesRegex(ValueError,'retention window'):validate_history_retention(damaged,STAMP)
+        damaged=deepcopy(result);damaged['retention']['all']['records']+=1
+        with self.assertRaisesRegex(ValueError,'retention summary'):validate_history_retention(damaged,STAMP)
+
+    def test_fine_counter_pruning_preserves_fresh_window_and_avoids_global_eviction(self):
+        def counter(t, value):
+            return evidence('ifc','ifc-araquari','rain_daily_mm',value,iso(t),unit='mm',method='five_minute_counter_max')
+        fine=[counter(NOW-timedelta(minutes=5*i),0) for i in range(1,2017)]
+        # The same fresh one-hour counter difference survives pruning; zero is
+        # an observed counter difference, not an inferred missing reading.
+        old=counter_window(fine,1,STAMP)
+        self.assertIsNotNone(old)
+        h=merge_history(None,fine,{},STAMP)
+        self.assertEqual(counter_window(h['records'],1,STAMP),old)
+        self.assertEqual(h['retention']['fine_daily_counter']['records'],312)
+        # Simulate high density of reported station values within seven days.
+        # Obsolete counter bins cannot displace old eligible observations.
+        others=[evidence('cemaden','420130701A','rain_1h_mm',0,iso(NOW-timedelta(days=6,seconds=i)),hours=1,unit='mm') for i in range(4000)]
+        combined=merge_history(None,fine+others,{},STAMP)
+        self.assertEqual(combined['retention']['other']['records'],4000)
+        self.assertLess(len(combined['records']),MAX_HISTORY)
+        self.assertFalse(combined['retention']['at_capacity'])
+        validate_history_retention(combined,STAMP)
 
     def test_full_assessments_are_24h_and_48_samples(self):
         row=evidence("ifc","ifc-araquari","temperature_c",20,STAMP,unit="C")
