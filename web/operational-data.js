@@ -43,11 +43,28 @@
         :prefix+'ainda não há janelas fechadas para avaliar.',
       note:'A janela atual não entra na contagem. Trata-se de cobertura nominal de gerações, não de disponibilidade contínua do site.'};
   }
+  const minimumPairs=10;
+  function validVerification(data){
+    if(data?.location_id!=='araquari'||!Array.isArray(data.captures)||data.captures.length>450||!Array.isArray(data.metrics)||data.metrics.length>54
+      ||(data.min_pairs!==undefined&&data.min_pairs!==minimumPairs))return false;
+    if(data.metrics.some(m=>!m||!Object.hasOwn(models,m.model)||!Object.hasOwn(stations,m.station)||![24,48,72].includes(m.horizon_hours)||!['precipitation_mm','temperature_c'].includes(m.variable)
+      ||!['sampled','matched','missing_observation','pending'].every(k=>Number.isSafeInteger(m[k])&&m[k]>=0&&m[k]<=data.captures.length)||m.sampled!==m.matched+m.missing_observation+m.pending
+      ||(m.matched<minimumPairs?[m.mae,m.bias,m.rmse].some(x=>x!==null):![m.mae,m.bias,m.rmse].every(Number.isFinite))))return false;
+    return new Set(data.metrics.map(m=>[m.model,m.station,m.horizon_hours,m.variable].join('|'))).size===data.metrics.length;
+  }
+  function verificationSummary(data){
+    if(!validVerification(data))return null;
+    const totals={sampled:0,matched:0,missing:0,pending:0,reportable:0,groups:data.metrics.length};
+    for(const m of data.metrics){
+      totals.sampled+=m.sampled;totals.matched+=m.matched;totals.missing+=m.missing_observation;totals.pending+=m.pending;
+      if(m.matched>=minimumPairs)totals.reportable++;
+    }
+    const mature=totals.matched+totals.missing;
+    const status=!totals.sampled?'no_samples':!mature?'waiting':!totals.matched?'no_matches':!totals.reportable?'insufficient':totals.reportable<totals.groups?'partial':'ready';
+    return {...totals,mature,status};
+  }
   function verificationRows(data){
-    if(data?.location_id!=='araquari'||!Array.isArray(data.captures)||data.captures.length>450||!Array.isArray(data.metrics)||data.metrics.length>54)return null;
-    if(data.metrics.some(m=>!m||!models[m.model]||!stations[m.station]||![24,48,72].includes(m.horizon_hours)||!['precipitation_mm','temperature_c'].includes(m.variable)
-      ||!['sampled','matched','missing_observation','pending'].every(k=>Number.isInteger(m[k])&&m[k]>=0)||m.sampled!==m.matched+m.missing_observation+m.pending
-      ||(m.matched<10?[m.mae,m.bias,m.rmse].some(x=>x!==null):![m.mae,m.bias,m.rmse].every(Number.isFinite))))return null;
+    if(!validVerification(data))return null;
     return data.metrics.map(m=>({model:models[m.model],station:stations[m.station],horizon:m.horizon_hours+' h',variable:m.variable==='precipitation_mm'?'Chuva 1 h (mm)':'Temperatura (°C)',
       sample:m.matched+'/'+m.sampled+' pares',missing:m.missing_observation+' ausentes · '+m.pending+' pendentes',mae:num(m.mae),bias:num(m.bias),rmse:num(m.rmse)}));
   }
@@ -56,9 +73,21 @@
     const wrap=el('div');wrap.className='operational-table-wrap';wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','Tabela rolável de dados');
     const t=el('table');t.className='operational-table';const head=el('thead'),h=el('tr');
     for(const title of headers){const cell=el('th',title);cell.scope='col';h.append(cell);}head.append(h);t.append(head);
-    const body=el('tbody');for(const row of rows){const tr=el('tr');for(const parts of row){const td=el('td',parts[0]);for(const part of parts.slice(1))if(part)td.append(el('small',part));tr.append(td);}body.append(tr);}t.append(body);wrap.append(t);host.append(wrap);
+    const body=el('tbody');for(const row of rows){const tr=el('tr');for(const parts of row){const td=el('td',parts[0]);for(const part of parts.slice(1))if(part)td.append(el('small',part));tr.append(td);}body.append(tr);}t.append(body);wrap.append(t);host.append(wrap);return wrap;
   }
+  const verificationMessages={
+    no_samples:'Ainda não há amostras para avaliação.',
+    waiting:'Aguardando o prazo de maturação das observações.',
+    no_matches:'Sem observações comparáveis nos pares maduros.',
+    insufficient:'Há pares válidos, mas nenhum grupo atingiu o mínimo para calcular erros.',
+    partial:'Apenas parte dos grupos atingiu o mínimo para calcular erros.',
+    ready:'Todos os grupos amostrados atingiram o mínimo para calcular erros.'
+  };
   function render(host,data,type){
+    const prior=type==='verification'?host.querySelector('#verification-detail-table'):null;
+    const priorWrap=prior?.querySelector('.operational-table-wrap');
+    const focus=prior&&document.activeElement===prior.querySelector('summary')?'summary':priorWrap&&document.activeElement===priorWrap?'table':null;
+    const scroll=priorWrap?[priorWrap.scrollLeft,priorWrap.scrollTop]:null;
     host.replaceChildren();
     host.append(el('p','Publicação: '+date(data.generated_at)+'. '+(Date.now()-Date.parse(data.generated_at)>10800000?'Dados desatualizados. ':'')));
     if(type==='health'){
@@ -73,12 +102,24 @@
         host.append(el('p',cadence.label),el('p',cadence.note));
       }else if(data.publication_cadence!==undefined&&data.publication_cadence!==null)host.append(el('p','Cobertura nominal de gerações não verificável.'));
     }else{
-      const rows=verificationRows(data);if(!rows)throw Error('contrato');
+      const rows=verificationRows(data),overview=verificationSummary(data);if(!rows||!overview)throw Error('contrato');
       if(['history_unavailable','invalid_previous'].includes(data.recovery_status))host.append(el('p','Continuidade amostral reiniciada: histórico anterior indisponível.'));
-      host.append(el('p',`${data.captures.length} captura(s) preservada(s). Antecedência da captura, não da emissão da rodada. Métricas somente com ao menos 10 pares válidos.`));
-      if(!rows.length){host.append(el('p','Ainda não há amostras suficientes para esta verificação.'));return;}
-      table(host,['Modelo / estação','Variável / antecedência','Pares','MAE','Viés','RMSE'],rows.map(r=>[[r.model,r.station],[r.variable,r.horizon],[r.sample,r.missing],[r.mae],[r.bias],[r.rmse]]));
+      const status=el('p');status.className='verification-status';status.dataset.status=overview.status;status.append(el('strong',verificationMessages[overview.status]));host.append(status);
+      host.append(el('p',`${num(data.captures.length)} capturas preservadas · ${num(overview.sampled)} pares potenciais · ${num(overview.mature)} maduros.`));
+      if(!rows.length)return;
+      const counts=el('dl');counts.className='verification-counts';
+      for(const [label,value] of [['Pares válidos',overview.matched],['Sem observação comparável',overview.missing],['Ainda pendentes',overview.pending]]){
+        const item=el('div');item.append(el('dt',label),el('dd',num(value)));counts.append(item);
+      }
+      host.append(counts,el('p',`${num(overview.reportable)}/${num(overview.groups)} grupos com pelo menos ${minimumPairs} pares válidos. A contagem inclui combinações de modelo, estação, variável e antecedência; não são observações independentes.`));
+      host.append(el('p','Chuva de 1 h exige fim de intervalo idêntico; temperatura, diferença de até 5 min. Ausência de par não é chuva zero. Antecedência da captura, não da rodada.'));
+      const detail=el('details');detail.id='verification-detail-table';detail.className='source-disclosure verification-details';detail.open=prior?.open===true;
+      const heading=el('summary');heading.append(el('span',`Resultados por grupo (${rows.length})`));detail.append(heading);host.append(detail);
+      const wrap=table(detail,['Modelo / estação','Variável / antecedência','Pares','MAE','Viés','RMSE'],rows.map(r=>[[r.model,r.station],[r.variable,r.horizon],[r.sample,r.missing],[r.mae],[r.bias],[r.rmse]]));
       host.append(el('p','Amostras podem diferir entre grupos. Não extrapolar para o município ou usar como ranking.'));
+      if(detail.open&&scroll){wrap.scrollLeft=scroll[0];wrap.scrollTop=scroll[1];}
+      if(focus==='summary')heading.focus({preventScroll:true});
+      else if(focus==='table'&&detail.open)wrap.focus({preventScroll:true});
     }
   }
   async function json(path){
@@ -116,7 +157,7 @@
     // this module is attached. The same visibility/expanded guard applies.
     if(panel.open)load();
   }
-  window.OperationalData={matches,healthRows,verificationRows,cadenceSummary};
+  window.OperationalData={matches,healthRows,verificationRows,verificationSummary,cadenceSummary};
   attach('operational-health-panel','operational-health-data','system_health_published','./data/system_health.json','araquari_system_health_not_meteorological_risk','health');
   attach('verification-panel','verification-data','forecast_verification_published','./data/forecast_verification.json','araquari_sampled_forecast_observation_verification','verification');
 })();
