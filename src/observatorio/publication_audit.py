@@ -11,6 +11,7 @@ import re
 import time
 from datetime import timedelta
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from .analysis import iso, moment
@@ -80,27 +81,73 @@ def fetch_public(name):
     return raw
 
 
+def _mismatch_diagnostic(raw, expected):
+    # A digest mismatch is never accepted, even if the decoded clock agrees.
+    # Log only fixed reason codes and validated clocks, never response bodies.
+    try:
+        product = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        return {'reason':'invalid_json'}
+    if not isinstance(product, dict):
+        return {'reason':'invalid_identity'}
+    if product.get('fixture_mode') is True:
+        return {'reason':'fixture_product'}
+    generated, published = product.get('generated_at'), product.get('publication_at')
+    if not isinstance(generated,str) or not isinstance(published,str):
+        return {'reason':'invalid_identity'}
+    stamp = moment(published)
+    if not stamp or iso(stamp)!=published or not moment(generated) or iso(moment(generated))!=generated:
+        return {'reason':'invalid_identity'}
+    if generated != published:
+        return {'reason':'mixed_identity'}
+    expected_stamp = moment(expected)
+    reason = ('older_publication' if stamp<expected_stamp else
+              'newer_publication' if stamp>expected_stamp else 'same_generation_digest_mismatch')
+    return {'reason':reason,'observed_publication_at':published}
+
+
 def verify_delivery(contract, *, fetch=fetch_public, sleep=time.sleep):
     validate_contract(contract)
     unresolved = list(FILES)
+    diagnostics=[]
     # Verify the same attempt for all selected products; never assemble a
     # success from separate cache generations or change the expected digest.
     for attempt in range(1, ATTEMPTS+1):
         unresolved=[]
         for name in FILES:
+            failure=None
             try:
                 raw=fetch(name)
-                if len(raw)>RECOVERY_LIMITS[name] or hashlib.sha256(raw).hexdigest()!=contract['sha256'][name]:
-                    unresolved.append(name)
-            except (OSError, ValueError, TypeError):
+                if not isinstance(raw,bytes):
+                    failure={'reason':'invalid_response'}
+                elif len(raw)>RECOVERY_LIMITS[name]:
+                    failure={'reason':'oversized_product'}
+                elif hashlib.sha256(raw).hexdigest()!=contract['sha256'][name]:
+                    failure=_mismatch_diagnostic(raw,contract['publication_at'])
+            except HTTPError as exc:
+                failure={'reason':'http_error'}
+                if type(exc.code) is int and 100<=exc.code<=599:
+                    failure['http_status']=exc.code
+            except TimeoutError:
+                failure={'reason':'timeout'}
+            except OSError:
+                failure={'reason':'network_error'}
+            except (ValueError, TypeError):
+                failure={'reason':'invalid_response'}
+            if failure:
                 unresolved.append(name)
+                diagnostics.append({'attempt':attempt,'product':name,**failure})
         if not unresolved:
-            return {'status':'verified','publication_at':contract['publication_at'],
+            result={'status':'verified','publication_at':contract['publication_at'],
                     'products':list(FILES),'attempt':attempt}
+            if diagnostics:
+                result['attempt_diagnostics']=diagnostics
+            return result
         if attempt<ATTEMPTS:
             sleep(5*attempt)
     return {'status':'not_verified','publication_at':contract['publication_at'],
-            'unverified_products':unresolved,'attempt':ATTEMPTS}
+            'unverified_products':unresolved,'attempt':ATTEMPTS,
+            'attempt_diagnostics':diagnostics}
 
 
 def feasibility(history, verification, stamp):

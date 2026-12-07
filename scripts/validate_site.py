@@ -13,6 +13,7 @@ from urllib.parse import urlparse, unquote
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from observatorio.inmet_forecast import validate_product as validate_inmet_forecast
 from observatorio.alerts import retain_valid_notices
+from observatorio.config import load_locations
 from observatorio.bordering_notices import KIND as BORDERING_KIND, load_bordering, severity_rank
 from observatorio.notice_time import moment
 from observatorio.risk_classification import validate_product as validate_classification
@@ -452,7 +453,14 @@ def validate(output: Path, *, fixture: bool = False) -> None:
     if alerts["status"] == "unavailable" and any(x.get("alerts") for x in alerts["locations"]):
         raise ValueError("Cannot show official warnings from an unavailable source")
     if alerts.get("retained_previous"):
-        retained = retain_valid_notices(alerts, alerts["locations"], alerts.get("checked_at"))
+        # The feed stores location_id; retain_valid_notices expects configured id.
+        # Rebuild using the authoritative catalogue, not a self-asserted identity.
+        configured = load_locations(Path(__file__).resolve().parents[1] / "config" / "locations.json")
+        expected_codes = {r["id"]: r["ibge_code"] for r in configured}
+        feed_codes = {r.get("location_id"): r.get("ibge_code") for r in alerts["locations"]}
+        if len(alerts["locations"]) != len(configured) or feed_codes != expected_codes or expected != set(expected_codes):
+            raise ValueError("Invalid retained INMET municipality identities")
+        retained = retain_valid_notices(alerts, configured, alerts.get("checked_at"))
         if alerts["status"] != "unavailable" or not retained.get("retained_previous") or retained["retained_locations"] != alerts.get("retained_locations"):
             raise ValueError("Invalid retained INMET notices")
     if observations["status"] == "unavailable" and any(x.get("observation") for x in observations["locations"]):

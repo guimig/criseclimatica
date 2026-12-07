@@ -163,6 +163,48 @@ class IndependentPublicationTests(unittest.TestCase):
             self.assertEqual(overview["publication_status"], "partial")
             self.assertTrue(overview["official_alerts_integrated"])
 
+    def test_inmet_outage_with_valid_retained_notice_publishes_and_validates(self):
+        from observatorio.alerts import AlertSourceError, normalize_alerts
+        from observatorio.config import load_locations
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)/"site"
+            feeds = self._snapshot(target)
+            locations = load_locations(ROOT/"config"/"locations.json")
+            now = datetime.now(timezone.utc).replace(microsecond=0)
+            stamp = now.isoformat().replace("+00:00","Z")
+            prior = normalize_alerts({"hoje":[{"id_aviso":92345,
+                "geocodes":"4201307","descricao":"Tempestade","severidade":"Perigo",
+                "data_inicio":(now-timedelta(hours=1)).isoformat(),
+                "data_fim":(now+timedelta(hours=6)).isoformat()}],"futuro":[]}, locations, stamp)
+            self.assertTrue(next(r for r in prior["locations"] if r["location_id"]=="araquari")["alerts"])
+            with ExitStack() as stack:
+                self._patch_sources(stack, feeds)
+                stack.enter_context(patch("build_site.fetch_alerts", side_effect=AlertSourceError("offline")))
+                stack.enter_context(patch("build_site.fetch_previous_json",
+                    side_effect=lambda _base,path,**kw: deepcopy(prior) if path=="data/alerts.json" else None))
+                build(target, previous_url="https://example.org/")
+            validate(target)
+            path = target/"data"/"alerts.json"
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["status"], "unavailable")
+            self.assertTrue(saved["retained_previous"])
+            self.assertIsNone(saved["retrieved_at"])
+            self.assertEqual(saved["last_success_at"], stamp)
+            self.assertTrue(all(not row["alerts"] for row in saved["locations"]))
+            self.assertEqual(len(saved["retained_locations"]), 1)
+            self.assertEqual(saved["retained_locations"][0]["location_id"], "araquari")
+            self.assertEqual(saved["retained_locations"][0]["alerts"][0]["id"], "92345")
+            bad = deepcopy(saved)
+            bad["locations"][0]["ibge_code"] = "9999999"
+            path.write_text(json.dumps(bad))
+            with self.assertRaisesRegex(ValueError, "municipality identities"):
+                validate(target)
+            bad = deepcopy(saved)
+            bad["retained_locations"][0]["alerts"][0]["end_at"] = stamp
+            path.write_text(json.dumps(bad))
+            with self.assertRaisesRegex(ValueError, "Invalid retained INMET notices"):
+                validate(target)
+
     def test_total_outage_preserves_previous_output(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory)/"site"
