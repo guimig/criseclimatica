@@ -615,3 +615,18 @@
 .essential-page .operational-table thead th { position: sticky; top: 0; background: var(--surface-soft); z-index: 1; }
 .essential-page .operational-table td small { display: block; color: var(--muted); margin-top: 3px; }
 .essential-page .operational-table-wrap:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+
+/* Verification sample health is not a score or meteorological risk indicator. */
+.essential-page #verification-data .verification-status{color:var(--ink);margin-block:10px 6px}
+.essential-page #verification-data .verification-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.essential-page #verification-data .verification-counts>div{display:flex;flex-direction:column;justify-content:space-between;gap:4px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft)}
+.essential-page #verification-data .verification-counts dt{font-size:12px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.essential-page #verification-data .verification-counts dd{margin:0;font-size:20px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.essential-page #verification-data .verification-details{margin-block:12px}
+.essential-page #verification-data .verification-details>summary{min-height:44px;padding:9px 12px}
+.essential-page #verification-data .verification-details .operational-table-wrap{border:0;border-radius:0}
+@media(max-width:420px){
+  .essential-page #verification-data .verification-counts{grid-template-columns:1fr}
+  .essential-page #verification-data .verification-counts>div{flex-direction:row;align-items:center;padding:8px 10px}
+  .essential-page #verification-data .verification-counts dd{font-size:17px;flex:none}
+}
