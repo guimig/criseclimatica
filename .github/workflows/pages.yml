@@ -28,13 +28,20 @@ jobs:
       audit_contract: ${{ steps.audit_contract.outputs.audit_contract }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A single push/merge normally exposes the previous main tree.
+          # If its SHA is unavailable, the freshness script collects.
+          fetch-depth: 2
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Collect externally or reconcile backup age
+      - name: Collect externally or reconcile publication age
         id: freshness
-        run: python scripts/check_refresh.py --force "${{ github.event_name != 'schedule' }}" --github-output "$GITHUB_OUTPUT"
+        env:
+          PUSH_BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+          PUSH_AFTER: ${{ github.event_name == 'push' && github.sha || '' }}
+        run: python scripts/check_refresh.py --force "${{ github.event_name != 'schedule' }}" --github-output "$GITHUB_OUTPUT" --push-before "$PUSH_BEFORE" --push-after "$PUSH_AFTER"
       - name: Validate code before collecting
         if: steps.freshness.outputs.refresh == 'true'
         run: python -m unittest discover -s tests -v
