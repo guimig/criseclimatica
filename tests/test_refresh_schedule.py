@@ -1,4 +1,5 @@
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import patch, MagicMock
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'))
-from check_refresh import refresh_needed, main, KIND
+from check_refresh import documentation_only_push, refresh_needed, main, KIND
 
 NOW=datetime(2026,11,8,14,tzinfo=timezone.utc)
 
@@ -50,9 +51,81 @@ class RefreshScheduleTests(unittest.TestCase):
                 main()
             self.assertEqual(path.read_text(),'refresh=false\n')
 
+
+    def test_documentation_only_git_diff_and_fail_open(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo=Path(directory)
+            def git(*args):
+                return subprocess.check_output(['git','-C',str(repo),*args],
+                                               stderr=subprocess.DEVNULL,timeout=10).decode().strip()
+            def commit(message):
+                git('add','-A')
+                git('-c','user.name=Test','-c','user.email=test@example.invalid',
+                    '-c','commit.gpgsign=false','commit','-m',message)
+                return git('rev-parse','HEAD')
+            git('init')
+            (repo/'docs').mkdir()
+            (repo/'web').mkdir()
+            (repo/'docs'/'guide.md').write_text('one')
+            (repo/'web'/'index.html').write_text('site')
+            first=commit('initial')
+            (repo/'docs'/'guide.md').write_text('two')
+            (repo/'docs'/'guide with spaces.md').write_text('new')
+            doc=commit('only documentation')
+            self.assertTrue(documentation_only_push(first,doc,repo=repo))
+            self.assertFalse(documentation_only_push(doc,doc,repo=repo))
+            self.assertFalse(documentation_only_push('0'*40,doc,repo=repo))
+            self.assertFalse(documentation_only_push('f'*40,doc,repo=repo))
+            self.assertFalse(documentation_only_push('--invalid',doc,repo=repo))
+            self.assertFalse(documentation_only_push(first,first,repo=repo))
+            (repo/'web'/'index.html').write_text('changed')
+            (repo/'docs'/'guide.md').write_text('three')
+            mixed=commit('mixed')
+            self.assertFalse(documentation_only_push(doc,mixed,repo=repo))
+            self.assertFalse(documentation_only_push(first,doc,repo=repo))  # wrong HEAD
+            (repo/'web'/'index.html').rename(repo/'docs'/'moved.md')
+            moved=commit('rename from production')
+            self.assertFalse(documentation_only_push(mixed,moved,repo=repo))
+            (repo/'docs'/'schema.json').write_text('{}')
+            nonmarkdown=commit('not Markdown')
+            self.assertFalse(documentation_only_push(moved,nonmarkdown,repo=repo))
+            with patch('check_refresh.subprocess.check_output',side_effect=subprocess.TimeoutExpired('git',5)):
+                self.assertFalse(documentation_only_push(moved,nonmarkdown,repo=repo))
+
+    def test_documentation_push_uses_existing_freshness_check_only_when_proven(self):
+        args=['check_refresh','--force','true','--push-before','a'*40,'--push-after','b'*40]
+        for proof,age,expired,network_failure,expected in [
+                (True,10,False,False,False),
+                (True,25,False,False,True),
+                (True,10,True,False,True),
+                (True,10,False,True,True),
+                (False,10,False,False,True)]:
+            with self.subTest(proof=proof,age=age,expired=expired,network_failure=network_failure):
+                with tempfile.TemporaryDirectory() as directory:
+                    path=Path(directory)/'output'
+                    sample=self.sample(age)
+                    if expired:sample['valid_until']=NOW.isoformat()
+                    response=MagicMock()
+                    response.__enter__.return_value.read.return_value=json.dumps(sample).encode()
+                    with patch('sys.argv',args+['--github-output',str(path)]), \
+                            patch('check_refresh.documentation_only_push',return_value=proof), \
+                            patch('check_refresh.urlopen',return_value=response,
+                                  side_effect=OSError('network') if network_failure else None) as fetch, \
+                            patch('check_refresh.datetime') as clock:
+                        clock.now.return_value=NOW
+                        clock.fromisoformat.side_effect=datetime.fromisoformat
+                        main()
+                    self.assertEqual(path.read_text(),f'refresh={str(expected).lower()}\n')
+                    if proof:fetch.assert_called_once()
+                    else:fetch.assert_not_called()
+
     def test_external_dispatch_always_collects_and_schedule_is_backup(self):
         workflow=(ROOT/'.github/workflows/pages.yml').read_text()
         self.assertIn("cron: '7,37 * * * *'", workflow)
+        self.assertIn("PUSH_BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}",workflow)
+        self.assertIn("PUSH_AFTER: ${{ github.event_name == 'push' && github.sha || '' }}",workflow)
+        self.assertIn('--push-before "$PUSH_BEFORE" --push-after "$PUSH_AFTER"',workflow)
+        self.assertIn('fetch-depth: 2',workflow)
         self.assertIn("--force \"${{ github.event_name != 'schedule' }}\"",workflow)
         self.assertTrue(refresh_needed(self.sample(200),NOW))
         self.assertTrue(refresh_needed({**self.sample(), 'valid_until':NOW.isoformat()},NOW))
