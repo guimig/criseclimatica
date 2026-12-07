@@ -5,6 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock
+from urllib.error import HTTPError
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from observatorio.analysis import iso
@@ -38,6 +39,7 @@ class PublicAuditTests(unittest.TestCase):
         r=verify_delivery(c,fetch=fetch,sleep=sleep)
         self.assertEqual((r['status'],r['attempt'],state['calls']),('verified',2,2*len(FILES)))
         sleep.assert_called_once_with(5)
+        self.assertEqual(r['attempt_diagnostics'],[{'attempt':1,'product':FILES[1],'reason':'invalid_json'}])
 
     def test_wrong_generation_or_network_failure_is_not_verified(self):
         with tempfile.TemporaryDirectory() as d:
@@ -49,6 +51,35 @@ class PublicAuditTests(unittest.TestCase):
         self.assertEqual(r['status'],'not_verified')
         self.assertEqual(r['unverified_products'],['latest.json','system_health.json'])
         with self.assertRaises(ValueError):verify_delivery({**c,'sha256':{}},fetch=fetch)
+
+    def test_diagnostics_are_bounded_safe_and_do_not_relax_digest(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);raw=self.staged(root);c=prepare_contract(root)
+        older=iso(NOW-timedelta(minutes=30));newer=iso(NOW+timedelta(minutes=30))
+        def fetch(name):
+            index=FILES.index(name)
+            if index==0:
+                return json.dumps({'generated_at':older,'publication_at':older,'secret':'must-not-log'}).encode()
+            if index==1:
+                return json.dumps({'generated_at':newer,'publication_at':newer}).encode()
+            if index==2:
+                return raw[name]+b' '
+            if index==3:
+                return json.dumps({'generated_at':STAMP,'publication_at':older}).encode()
+            if index==4:
+                raise HTTPError('https://example.org/private?token=must-not-log',503,'must-not-log',None,None)
+            raise TimeoutError('must-not-log')
+        sleep=Mock();result=verify_delivery(c,fetch=fetch,sleep=sleep)
+        self.assertEqual(result['status'],'not_verified')
+        self.assertEqual(result['unverified_products'],list(FILES))
+        self.assertEqual(len(result['attempt_diagnostics']),24)
+        self.assertEqual([r['reason'] for r in result['attempt_diagnostics'][:6]],
+            ['older_publication','newer_publication','same_generation_digest_mismatch',
+             'mixed_identity','http_error','timeout'])
+        self.assertEqual(result['attempt_diagnostics'][0]['observed_publication_at'],older)
+        self.assertEqual(result['attempt_diagnostics'][4]['http_status'],503)
+        self.assertNotIn('must-not-log',json.dumps(result))
+        self.assertEqual([x.args for x in sleep.call_args_list],[(5,),(10,),(15,)])
 
     def test_no_fixture_or_mixed_staged_contract(self):
         with tempfile.TemporaryDirectory() as d:
