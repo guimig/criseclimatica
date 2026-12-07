@@ -1,6 +1,6 @@
 # Guia da documentação
 
-**Estado de referência:** branch \`main\` examinada em 14/11/2026 (commit \`3ec7bb9\`). Este índice descreve a implementação conhecida nessa data; disponibilidade de serviços e resultados meteorológicos devem ser verificados a cada ciclo.
+**Estado de referência:** versão funcional examinada em 07/12/2026 (commit \`133a57c\`). O [Plano Diretor V2](PLANO_DIRETOR_V2_2026_12.md) consolida o aceite e as pendências observacionais; disponibilidade de serviços e resultados meteorológicos devem ser verificados a cada ciclo.
 
 ## Comece por aqui
 
@@ -23,7 +23,8 @@
 - [Estação meteorológica do IFC Araquari](ESTACAO_IFC_ARAQUARI.md).
 - [Coleta qualitativa da Defesa Civil SC e limitação do runner](DEFESA_CIVIL_COLETA_QUALITATIVA.md).
 - [Previsão municipal INMET e recuperação](INMET_PREVISAO_E_RECUPERACAO.md).
-- [Comparação de modelos](COMPARACAO_DE_PREVISOES.md).
+- [Comparação de modelos](COMPARACAO_DE_PREVISOES.md), [viabilidade observacional e piloto A04](A04_VIABILIDADE_OBSERVACIONAL_2026_12_03.md) e [resumo amostral A09c](A09C_RESUMO_VERIFICACAO_2026_12_07.md).
+- [Desempate e validade A03b](A03B_DESEMPATE_VALIDADE_2026_12_03.md) e [confiabilidade de publicação A08b](A08B_CONFIABILIDADE_PUBLICACAO_2026_12_07.md).
 - [Estações Cemaden e METAR](AMPLIACAO_ESTACOES.md).
 - [Referência normativa e painel](PAINEL_ARAQUARI_PN13_PN14.md).
 

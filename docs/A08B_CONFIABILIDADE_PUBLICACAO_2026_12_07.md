@@ -9,3 +9,7 @@ As outras três falhas (47673420493, 47606029299, 47595941254) ocorreram **depoi
 ## Aceite e rollback
 
 CI do head com regressão de fonte indisponível e teste de auditoria (incluindo sigilo e digest mesmo com relógio coincidente). Após merge, CI/push e publicação real auditada; não induzir falha de provedor para homologar produção. Revert isolado do PR se necessário. Não alterar cron, pesos, critérios de risco, fontes, retenção ou Telegram.
+
+## Aceite — 07/12/2026
+
+#110 head 8657e0020c92fd1f6081c5b8cd2f81c1b60a2bdd: CI 47836418827 aprovado (541 Python, 432 comparações/16.398 pontos). Merge 811e5d367d5eb0e36f8b13fd332fbb605467b3ae; CI 47836591704 e [publicação 47836591635](https://github.com/guimig/criseclimatica/actions/runs/47836591635) aprovados. Geração 11h02m21s BRT, seis produtos verificados na primeira tentativa; as coletas subsequentes e publicação #111 também passaram. Na [geração 15h03m14s](https://github.com/guimig/criseclimatica/actions/runs/47885478457), 200/201 slots fechados (99,50%), Open-Meteo 20/20. O slot ausente histórico permanece visível e não foi reescrito. Não tratar o sucesso com fonte disponível como reprodução de indisponibilidade INMET ou divergência de digest. Cenários de falha homologados por regressões sintéticas; aguardar ocorrência natural e usar diagnóstico, sem induzir falhas ou flexibilizar auditoria.

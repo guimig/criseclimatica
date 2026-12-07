@@ -66,3 +66,22 @@ Base revisada: merge #107, `be643ed46c289fb570fa498bf670ab71ac81a456`. [CI pós-
 | A10 | Condicionado a benefício e comparabilidade comprovados; não ampliar automaticamente. |
 
 O aceite do desenvolvimento não encerra as dependências observacionais. O limite de qualidade física do IFC, disponibilidade externa, desempenho dos modelos, latência de rede e entrega de novas mensagens Telegram não foi resolvido ou provado por esta auditoria. Próximas ações: examinar geração ordinária após maturação A04; acompanhar #86 sem intervenção instrumental; considerar A10 somente mediante nova evidência. Não iniciar refatoração ou coleta adicional para preencher a espera. Registro permanente: #91.
+
+## Aceite consolidado — 07/12/2026, 15h03m14s BRT
+
+Base funcional `133a57ce6ec4b7db7c17a311e0d6215beb5adbe2`, merge #111. [Publicação pós-merge 47867283671](https://github.com/guimig/criseclimatica/actions/runs/47867283671) às 13h38m07s e três coletas ordinárias posteriores aprovadas. [Publicação 47885478457](https://github.com/guimig/criseclimatica/actions/runs/47885478457) às 15h03m14s: 6/6 produtos auditados na primeira tentativa; [artefato 16088914803](https://github.com/guimig/criseclimatica/actions/runs/47885478457/artifacts/16088914803), SHA256 `601023ecf746b538071ae31af1843277f5507a7fa1405959364ad0a6bbd48ecc` conferido. 54 JSON/9.277.603 B (48 MB de teto), Open-Meteo 20/20 localidades, histórico multifontes 4.722/6.000 registros, sem conflitos, 200/201 slots fechados (99,50%, não uptime). Classificação consultiva idêntica nos três produtos integral/compacto/Telegram, marcador A03b preservado.
+
+| Ciclo | Estado na data de corte |
+|---|---|
+| A01 | Aceite técnico concluído; tentativa histórica única sem CSV válido, não repetir automaticamente. |
+| A02 | Controle de qualidade em produção; confirmação física do instrumento segue dependente de A05. |
+| A03 | #109 / A03b publicado, [nota de aceite](A03B_DESEMPATE_VALIDADE_2026_12_03.md); prazo de atualização distinto do prazo da evidência, nível mais alto obrigatório e consumidor sem reclassificação. Telegram #13, main b2711a7, 74 testes e ciclos ordinários aprovados. Não é teste de entrega de mensagens. |
+| A04 | Mecanismo implementado e em operação. 189 capturas, 54 grupos, 1.131 pares potenciais, 648 maduros sem observação comparável, 483 pendentes, 0 válidos; [diagnóstico e piloto preservado](A04_VIABILIDADE_OBSERVACIONAL_2026_12_03.md). Dependência externa, não avaliar desempenho. |
+| A05 | Dependência externa (#86): 8/8 últimas leituras às 14h59m45s; chuva 24h 1.435/1.440 min validados, incompleta; flag bme_cal_ok ausente, 0 confirmados T/UR/P; Defesa Civil SC indisponível, INMET chuva não configurado. |
+| A06 | Aceite técnico anterior preservado; metas de redução de bytes de JSON atingidas; sem benchmark de latência HTTP. |
+| A07 | Aceite técnico anterior preservado, armazenamento dentro dos limites. |
+| A08 | #110 / [A08b publicado](A08B_CONFIABILIDADE_PUBLICACAO_2026_12_07.md); regressão de retenção INMET e diagnósticos de entrega homologados em testes. Aguardar ocorrência natural equivalente para avaliar o comportamento de falha em produção, não induzi-la. |
+| A09 | #107 e #111 publicados; [A09c](A09C_RESUMO_VERIFICACAO_2026_12_07.md) resume pares e limitações, preserva tabela completa. |
+| A10 | Não iniciar expansão sem benefício, disponibilidade e comparabilidade demonstrados. |
+
+Encerramento técnico do V2, ressalvadas dependências externas de A04/A05 e aceites condicionais, não significa ausência de defeitos ou validação meteorológica universal. Próximas ações são receber arquivo bruto com semântica/cobertura documentadas, obter esclarecimento instrumental, acompanhar a ocorrência natural de falhas e reavaliar A10 apenas com evidência. Preservar o recorte mínimo de três previsões do primeiro alvo no documento A04 como evidência da investigação, não como ampliação da retenção operacional. Não criar novas funcionalidades só para manter o ciclo de desenvolvimento. Diário permanente: [#91](https://github.com/guimig/criseclimatica/issues/91).
