@@ -1,6 +1,8 @@
 """Real browser: equal local stations, daily INMET and hourly fallback."""
 import json
 import os
+from contextlib import ExitStack
+from ui_evidence import capture, failure_evidence
 from datetime import datetime, timedelta, timezone
 from copy import deepcopy
 from ui_dashboard import fixture, server, OUTPUT
@@ -93,8 +95,9 @@ def main():
     divergent.update(synthesis=ss,forecast=ss['selected_forecast'],forecast_series=sd['hourly'])
     divergent['risk_classification']=classify(divergent,sd,stamp);ss['risk_classification']=divergent['risk_classification']
     assert divergent['risk_classification']['level']=='amarelo'
-    with sync_playwright() as p,server() as url:
+    with sync_playwright() as p,server() as url, ExitStack() as evidence:
         browser=p.chromium.launch(headless=True, executable_path=os.environ.get("WEATHER_BROWSER_PATH"))
+        evidence.enter_context(failure_evidence(browser, "multisource"))
         for width in (320,390,1440):
             dash.clear();dash.update(deepcopy(original))
             context=browser.new_context(viewport={'width':width,'height':1000})
@@ -155,7 +158,7 @@ def main():
             for theme in ('light','dark'):
                 if theme=='dark':page.locator('#theme-toggle').click()
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-                page.screenshot(path=str(OUTPUT/f'multisource-home-{theme}-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'multisource-home-{theme}-{width}.png'),full_page=True)
             distribution_requests.clear()
             page.goto(url+'dados.html');page.locator('#local-synthesis-overview > summary').wait_for()
             assert distribution_requests==['dashboard_summary.json'],distribution_requests
@@ -181,7 +184,7 @@ def main():
             detail=page.locator('#verification-detail-table')
             assert not detail.evaluate('el=>el.open')
             assert not page.locator('#verification-data tbody tr').first.is_visible()
-            page.screenshot(path=str(OUTPUT/f'verification-summary-{width}.png'),full_page=True)
+            capture(page, path=str(OUTPUT/f'verification-summary-{width}.png'),full_page=True)
             detail.locator(':scope > summary').focus();page.keyboard.press('Enter')
             page.locator('#verification-data tbody tr').first.wait_for()
             assert '0/1 pares' in detail.inner_text()
@@ -237,7 +240,7 @@ def main():
             initial_height=intro.bounding_box()['height']
             assert initial_height < (370 if width<=390 else 270),initial_height
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            page.screenshot(path=str(OUTPUT/f'synthesis-collapsed-{width}.png'),full_page=True)
+            capture(page, path=str(OUTPUT/f'synthesis-collapsed-{width}.png'),full_page=True)
             risk=page.locator('#risk-classification-detail')
             assert risk.locator('.risk-level-name').inner_text()=='Atenção'
             assert not risk.evaluate('el=>el.open')
@@ -254,7 +257,7 @@ def main():
             assert risk.locator('.risk-level-list [aria-current="true"]').count()==1
             assert risk.bounding_box()['height']>collapsed
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            page.screenshot(path=str(OUTPUT/f'risk-expanded-{width}.png'),full_page=True)
+            capture(page, path=str(OUTPUT/f'risk-expanded-{width}.png'),full_page=True)
             # An automatic/manual refresh must not close the panel being read.
             with page.expect_response(lambda r: '/data/dashboard_summary.json' in r.url):page.locator('#reload').click()
             page.wait_for_timeout(300)
@@ -277,7 +280,7 @@ def main():
             page.wait_for_function("!document.getElementById('local-synthesis-overview')?.hasAttribute('data-refresh-probe')")
             assert overview.evaluate('el=>el.open') and group.evaluate('el=>el.open')
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            page.screenshot(path=str(OUTPUT/f'multisource-details-{width}.png'),full_page=True)
+            capture(page, path=str(OUTPUT/f'multisource-details-{width}.png'),full_page=True)
             overview.locator(':scope > summary').click()
             assert not overview.evaluate('el=>el.open')
             assert not overview.locator('.synthesis-grid').is_visible()
@@ -290,7 +293,7 @@ def main():
             series_fault=False
             assert page.locator('#level-card').get_attribute('data-risk')=='verde'
             assert 'acompanhamento das condições' not in page.locator('#level-card').inner_text().lower()
-            page.screenshot(path=str(OUTPUT/f'clear-normality-{width}.png'),full_page=True)
+            capture(page, path=str(OUTPUT/f'clear-normality-{width}.png'),full_page=True)
             dash.clear();dash.update(deepcopy(qualitative))
             page.goto(url);page.get_by_role('heading',name='Normalidade',exact=True).wait_for()
             assert 'previsão por turnos' in page.locator('#level-kind').inner_text()

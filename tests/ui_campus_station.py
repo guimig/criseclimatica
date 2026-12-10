@@ -1,4 +1,6 @@
 """Real Chromium tests for the isolated campus source on both pages."""
+from contextlib import ExitStack
+from ui_evidence import capture, failure_evidence
 from datetime import datetime, timedelta, timezone
 import json
 from ui_dashboard import fixture, server, OUTPUT
@@ -23,8 +25,9 @@ def main():
     from playwright.sync_api import sync_playwright
     home=fixture();detail=datasets();stamp=home['latest.json']['generated_at'];feed=campus_feed(stamp)
     # Keep one identity for the campus artifact and the detail manifest.
-    with server() as url,sync_playwright() as playwright:
+    with server() as url,sync_playwright() as playwright, ExitStack() as evidence:
         browser=playwright.chromium.launch();OUTPUT.mkdir(exist_ok=True)
+        evidence.enter_context(failure_evidence(browser, "campus_station"))
         for page_name in ('dados.html',):
             for width,height,theme in [(1440,1100,'light'),(390,844,'dark'),(320,900,'light')]:
                 context=browser.new_context(viewport={'width':width,'height':height},color_scheme=theme)
@@ -65,7 +68,7 @@ def main():
                 plot.hover();assert len(page.locator('#campus-readout').inner_text())<90
                 check_style_system(page)
                 assert not errors,errors
-                page.screenshot(path=str(OUTPUT/f'campus-{page_name}-{width}-{theme}.png'))
+                capture(page, path=str(OUTPUT/f'campus-{page_name}-{width}-{theme}.png'))
                 # A manual refresh of another topic must not load the campus payload.
                 page.get_by_role('tab',name='Visão geral',exact=True).click()
                 page.wait_for_function('!state.topicLoading')

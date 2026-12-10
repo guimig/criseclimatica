@@ -1,5 +1,7 @@
 """Real-browser checks for the implemented Essential design and chart cursors."""
 import json
+from contextlib import ExitStack
+from ui_evidence import capture, failure_capture, failure_evidence
 from datetime import datetime,timedelta
 from ui_dashboard import fixture,server,OUTPUT
 from ui_details import datasets
@@ -65,8 +67,9 @@ def main():
     home=fixture();comp=comparison_fixture(home['dashboard.json']['generated_at']);home['dashboard.json']['forecast_comparison']=comp
     details=datasets();details['data/forecast_comparison.json']=comp;details['data/latest.json']['generated_at']=comp['generated_at']
     OUTPUT.mkdir(exist_ok=True)
-    with server() as url,sync_playwright() as pw:
+    with server() as url,sync_playwright() as pw, ExitStack() as evidence:
         browser=pw.chromium.launch()
+        evidence.enter_context(failure_evidence(browser, "essential"))
         for width in (320,390,768,900,1024,1440,1920):
             context=browser.new_context(viewport={'width':width,'height':1050},has_touch=width<800)
             def route(r):
@@ -133,9 +136,9 @@ def main():
                 page.locator('#forecast-variable').select_option('precipitation_mm')
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 check_compact_header(page,width)
-                page.screenshot(path=str(OUTPUT/f'essential-home-light-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'essential-home-light-{width}.png'),full_page=True)
                 page.locator('#theme-toggle').click();check_compact_header(page,width)
-                page.screenshot(path=str(OUTPUT/f'essential-home-dark-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'essential-home-dark-{width}.png'),full_page=True)
                 # Align default plot starts while the extra filters are closed.
                 if width>=1024:
                     a,b=page.locator('#plot').bounding_box(),page.locator('#forecast-plot').bounding_box()
@@ -160,7 +163,7 @@ def main():
                     popup=page.locator('#chart-tooltip').bounding_box()
                     assert popup['height']<=240,popup
                     assert popup['x']>=0 and popup['x']+popup['width']<=width,popup
-                    page.screenshot(path=str(OUTPUT/f'compact-rain-tooltip-{theme}-{width}.png'))
+                    capture(page, path=str(OUTPUT/f'compact-rain-tooltip-{theme}-{width}.png'))
                     page.locator('#plot svg').focus();page.keyboard.press('Escape')
                     page.keyboard.press('Home');before=page.locator('#chart-tooltip').inner_text()
                     page.keyboard.press('End');assert before!=page.locator('#chart-tooltip').inner_text()
@@ -186,9 +189,9 @@ def main():
                 assert not page.locator('#detail-chart-tooltip').is_visible()
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 check_compact_header(page,width)
-                page.screenshot(path=str(OUTPUT/f'essential-details-light-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'essential-details-light-{width}.png'),full_page=True)
                 page.locator('#theme-toggle').click();check_compact_header(page,width)
-                page.screenshot(path=str(OUTPUT/f'essential-details-dark-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'essential-details-dark-{width}.png'),full_page=True)
                 page.goto(url+'dados.html#model-comparison');page.locator('#model-comparison [data-chart-hit]').wait_for()
                 page.locator('#model-comparison svg.weather-chart').focus();page.keyboard.press('Home')
                 assert 'ECMWF' in page.locator('.comparison-tooltip').inner_text()
@@ -207,7 +210,12 @@ def main():
                     summary['collected_at']=old_summary
                 assert not errors,errors
             except Exception:
-                print('Overflow debug',page.evaluate("[...document.querySelectorAll('body *')].map(el=>({tag:el.tagName,id:el.id,cls:typeof el.className==='string'?el.className:'',right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width})).filter(el=>el.width>0&&el.right>innerWidth+1).slice(-35)"));page.screenshot(path=str(OUTPUT/f'essential-failure-{width}.png'),full_page=True);raise
+                failure_capture(page, f'essential-{width}', full_page=True)
+                try:
+                    print('Overflow debug',page.evaluate("[...document.querySelectorAll('body *')].map(el=>({tag:el.tagName,id:el.id,cls:typeof el.className==='string'?el.className:'',right:el.getBoundingClientRect().right,width:el.getBoundingClientRect().width})).filter(el=>el.width>0&&el.right>innerWidth+1).slice(-35)"))
+                except Exception:
+                    pass  # diagnostic output cannot replace the original error
+                raise
             finally:context.close()
         browser.close()
     print('Essential UX passed: compact header, navigation contrast, real data wiring, no slogans, independent variables, hover/touch/keyboard cursor, pin/Escape, shared identity, 320–1920px, desktop width limits and both themes.')

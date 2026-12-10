@@ -1,4 +1,6 @@
 """Real browser regression for automatic refresh and transient outages."""
+from contextlib import ExitStack
+from ui_evidence import failure_evidence
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
@@ -18,8 +20,9 @@ def main():
         if offline and name=='latest.json':
             request.abort('internetdisconnected');return
         request.fulfill(content_type='application/json',body=json.dumps(data[name]))
-    with server() as url,sync_playwright() as p:
+    with server() as url,sync_playwright() as p, ExitStack() as evidence:
         browser=p.chromium.launch()
+        evidence.enter_context(failure_evidence(browser, "publication_refresh"))
         # A new visitor may arrive while CDN edges serve different artifacts.
         # Reproduce a transient mismatch/network failure and a persistent first
         # load failure; none may be mislabeled as an expired measurement.

@@ -4,20 +4,31 @@ on:
   pull_request:
     paths:
       - 'web/**'
-      - 'tests/ui_dashboard.py'
-      - 'tests/ui_chart_improvements.py'
-      - 'tests/ui_details.py'
-      - 'tests/ui_campus_station.py'
-      - 'tests/ui_forecasts.py'
-      - 'tests/ui_multisource.py'
-      - 'tests/ui_essential.py'
-      - 'tests/ui_style_system.py'
-      - 'tests/ui_publication_refresh.py'
+      - 'tests/ui_*.py'
+      - 'tests/test_ui_evidence.py'
       - '.github/workflows/ui.yml'
   workflow_dispatch:
+    inputs:
+      evidence_mode:
+        description: 'audit: full PNG documentation; diagnostic: only failing states'
+        type: choice
+        options:
+          - audit
+          - diagnostic
+        default: audit
+        required: true
 
 permissions:
   contents: read
+
+concurrency:
+  # Only superseded executions of the same PR can be cancelled.
+  # Every manual audit has its own group, independent from PRs.
+  group: dashboard-ux-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UI_EVIDENCE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.evidence_mode || 'diagnostic' }}
 
 jobs:
   browser:
@@ -35,22 +46,48 @@ jobs:
           /tmp/weather-browser/bin/pip install playwright==1.56.0
           /tmp/weather-browser/bin/playwright install --with-deps chromium
       - name: Check dashboard interactions and responsive layout
+        id: browser_tests
         run: |
-          /tmp/weather-browser/bin/python tests/ui_dashboard.py
-          /tmp/weather-browser/bin/python tests/ui_chart_improvements.py
-          /tmp/weather-browser/bin/python tests/ui_details.py
-          /tmp/weather-browser/bin/python tests/ui_campus_station.py
-          /tmp/weather-browser/bin/python tests/ui_forecasts.py
-          /tmp/weather-browser/bin/python tests/ui_essential.py
-          /tmp/weather-browser/bin/python tests/ui_multisource.py
-          /tmp/weather-browser/bin/python tests/ui_publication_refresh.py
-      - name: Save desktop and mobile screenshots
-        if: always()
+          status=0
+          for suite in dashboard chart_improvements details campus_station forecasts essential multisource publication_refresh; do
+            echo "::group::Browser suite: $suite"
+            if ! /tmp/weather-browser/bin/python "tests/ui_${suite}.py"; then
+              echo "::error::Browser suite failed: $suite"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
+      - name: Save failure screenshots
+        if: ${{ failure() && !cancelled() && steps.browser_tests.outcome == 'failure' && env.UI_EVIDENCE_MODE == 'diagnostic' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-ux-failure
+          path: ui-artifacts/failures/*.png
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Save explicitly requested audit screenshots
+        if: ${{ !cancelled() && (success() || failure()) && env.UI_EVIDENCE_MODE == 'audit' && (steps.browser_tests.outcome == 'success' || steps.browser_tests.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
         with:
           name: dashboard-ux-screenshots
-          path: ui-artifacts/*.png
+          path: ui-artifacts/**/*.png
           if-no-files-found: ignore
-          # Routine successful PR screenshots are temporary evidence. Keep
-          # failed runs and deliberately requested visual audits for 7 days.
-          retention-days: ${{ (github.event_name == 'workflow_dispatch' || job.status != 'success') && 7 || 3 }}
+          retention-days: 7
+      - name: Summarize visual evidence
+        if: ${{ !cancelled() }}
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import os
+
+          root = Path("ui-artifacts")
+          images = list(root.rglob("*.png"))
+          failures = list((root / "failures").glob("*.png"))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print("### Visual evidence", file=summary)
+              print(f"Mode: {os.environ['UI_EVIDENCE_MODE']}", file=summary)
+              print(f"Local PNGs: {len(images)} ({sum(p.stat().st_size for p in images)} bytes)", file=summary)
+              print(f"Failure PNGs: {len(failures)}; uploaded ZIP size is measured separately.", file=summary)
+              print("Missing screenshots do not imply successful tests; check browser suite results.", file=summary)
+          PY

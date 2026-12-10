@@ -2,6 +2,8 @@
 
 Fixtures are intercepted locally and are never written to production data.
 """
+from contextlib import ExitStack
+from ui_evidence import capture, failure_capture, failure_evidence
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
@@ -120,8 +122,9 @@ def main():
     from playwright.sync_api import sync_playwright
     OUTPUT.mkdir(exist_ok=True)
     source = dense_fixture()
-    with server() as url, sync_playwright() as playwright:
+    with server() as url, sync_playwright() as playwright, ExitStack() as evidence:
         browser = playwright.chromium.launch()
+        evidence.enter_context(failure_evidence(browser, "chart_improvements"))
         for width in (320, 390, 768, 1024, 1440):
             data = deepcopy(source)
             context = browser.new_context(viewport={'width': width, 'height': 1000}, has_touch=True)
@@ -189,12 +192,15 @@ def main():
                     check_style_system(page)
                     check_tooltip_edges(page, width)
                     if width in (390, 1440):
-                        page.screenshot(path=str(OUTPUT/f'chart-improvements-{theme}-{width}.png'), full_page=True)
+                        capture(page, path=str(OUTPUT/f'chart-improvements-{theme}-{width}.png'), full_page=True)
                 if width == 1440:
                     # Half the CSS viewport exercises the reflow used at 200% browser zoom.
                     page.set_viewport_size({'width': 720, 'height': 1000})
                     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 assert not errors, errors
+            except Exception:
+                failure_capture(page, f'chart-improvements-{width}', full_page=True)
+                raise
             finally:
                 context.close()
         # The IFC remains selectable even without a single complete rolling sum.
