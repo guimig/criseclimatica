@@ -95,9 +95,9 @@ def main():
     divergent.update(synthesis=ss,forecast=ss['selected_forecast'],forecast_series=sd['hourly'])
     divergent['risk_classification']=classify(divergent,sd,stamp);ss['risk_classification']=divergent['risk_classification']
     assert divergent['risk_classification']['level']=='amarelo'
-    with sync_playwright() as p,server() as url, ExitStack() as evidence:
+    with sync_playwright() as p,server() as url, ExitStack() as visual_evidence_stack:
         browser=p.chromium.launch(headless=True, executable_path=os.environ.get("WEATHER_BROWSER_PATH"))
-        evidence.enter_context(failure_evidence(browser, "multisource"))
+        visual_evidence_stack.enter_context(failure_evidence(browser, "multisource"))
         for width in (320,390,1440):
             dash.clear();dash.update(deepcopy(original))
             context=browser.new_context(viewport={'width':width,'height':1000})
