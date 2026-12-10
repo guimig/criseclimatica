@@ -103,3 +103,33 @@ O monitoramento meteorológico é consultivo e não automatiza suspensão de aul
 ## Verificação dos avisos durante indisponibilidade
 
 A coleta de avisos pode falhar sem que o aviso oficial perca vigência. Conferir no painel o horário oficial, o momento da última consulta, se o aviso é de coleta anterior e se houve revisão/cancelamento expresso. O período de vigência não é limitado por seis horas. Se o JSON anterior for inacessível, o sistema não poderá recuperar automaticamente o aviso e o operador deve consultar diretamente a fonte. Regras de testes e reversão: [VALIDADE_E_ABRANGENCIA_AVISOS.md](VALIDADE_E_ABRANGENCIA_AVISOS.md).
+
+## 8. Política de recursos do Actions (E02/E07/E08 — proposta do PR #115)
+
+A política abaixo é prospectiva; só passa a reger a operação após integração autorizada e homologação. Não altera os limites históricos dos produtos meteorológicos nem a retenção global do GitHub.
+
+| Categoria | Geração e upload | Prazo e recuperação |
+| --- | --- | --- |
+| A — dados insubstituíveis | Observações originais, previsões capturadas, avisos, proveniência e evidências de origem, conforme os contratos vigentes. Nunca depender exclusivamente de artefato Actions. | Manter a política de dados existente; preservar cópia independente autorizada quando indispensável. Nenhuma migração ou redução histórica neste PR. |
+| B — diagnóstico | PNG do estado de falha quando a página estiver disponível; melhor esforço sem mascarar a exceção. | 3 dias no modo diagnóstico. Logs e SHA identificam execução; preservar seletivamente antes da expiração quando a evidência for única. |
+| B — auditoria manual | `workflow_dispatch` com `evidence_mode=audit` (padrão manual), todas as suítes e PNGs originais. | 7 dias. Exportar homologações importantes para destino autorizado, não para um segundo artefato transitório. |
+| C — pacote Pages | Somente quando o mecanismo de atualidade exigir coleta/build; pacote validado, deploy e auditoria pública preservados. | Retenção atual de aproximadamente 1 dia. O código não recria necessariamente medições, alertas, histórico ou bytes de uma publicação anterior; avaliar seu conteúdo antes de tratar como descartável. |
+| D — sucesso ordinário | PR executa todas as oito suítes funcionais Chromium e o ensaio de evidências; não gera nem envia PNGs de rotina. Cancelamento não dispara novos uploads. | Zero upload ordinário. Reproduzir com fixtures e versões registradas; auditoria explícita se necessário. |
+
+O modo `diagnostic` também pode ser escolhido em disparo manual; execução direta de scripts UI sem a variável `UI_EVIDENCE_MODE` mantém o comportamento de auditoria anterior. As imagens de falha podem faltar se o navegador não iniciar, a página fechar, o job atingir timeout ou a execução for cancelada; a ausência não equivale a sucesso. O resumo diferencia PNG local de bytes compactados no servidor. Não se introduz conversão com perdas, cache Chromium, alteração dos checks, agendamento ou fontes.
+
+**Responsabilidades:** mantenedor revisa inventário/expirações, confirma finalidade, preserva evidências necessárias e autoriza formalmente integração, exclusão ou transferência. Operador de recuperação verifica contrato, integridade e compatibilidade antes de restaurar; não restaura dados antigos sobre publicação válida nem republica fixture. No caso de custódia independente, registrar ID de artefato e run, commit, tentativa, data UTC, versões de runner/Python/Playwright, entradas e manifesto de arquivos com SHA-256 do ZIP e de cada arquivo; restringir acesso conforme conteúdo. Validar cópia e capacidade de leitura/recuperação antes de qualquer exclusão autorizada. Não guardar credenciais nem cabeçalhos autenticados.
+
+**Diagnóstico somente leitura**, sem dependências externas e sem novo agendamento:
+
+```bash
+python scripts/audit_actions_resources.py
+python scripts/audit_actions_resources.py --days 7 --include-caches --json > actions-snapshot.json
+```
+
+O script consulta a API oficial, pagina até 10 páginas por conjunto, deduplica IDs, registra limites, mudanças de contagem e expirações em UTC; busca de runs filtrada tem teto de 1.000. `GH_TOKEN` ou `GITHUB_TOKEN` opcional, fornecido privadamente com Actions read; nunca parâmetro na linha de comando. A consulta pública pode ter limite de taxa. Código de saída 0: contagens principais conciliadas; 1: inventário/amostra incompleto; 2: consulta ou resposta inválida. Inventário de cache é opcional; indisponibilidade não significa zero. O modo JSON inclui o inventário e a janela das execuções; o arquivo do exemplo fica local, não publicar nem versionar automaticamente. Comparar snapshots obtidos no mesmo horário relativo, por categoria e janela; distinguir bytes instantâneos ativos, bytes por execução com artefato ainda ativo e duração aproximada (run_started_at a updated_at, não runner-minutes faturáveis). Uma repetição de PR com mesmo workflow/SHA/branch é apenas candidata a investigação; coletas meteorológicas repetidas no mesmo SHA são legítimas. Artefatos expirados não permitem reconstruir o custo acumulado. A API não oferece snapshot transacional; conciliado não garante ausência de mudança durante paginação.
+
+Referências oficiais: [cobrança de Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [artefatos](https://docs.github.com/en/rest/actions/artifacts), [execuções](https://docs.github.com/en/rest/actions/workflow-runs). O repositório público e runners padrão não permitem atribuir ao estoque deste repositório o aviso de 90% da conta. Separar consumo técnico, franquia faturável e cobrança comprovada.
+
+**Reversão:** antes do merge, não integrar ou corrigir a branch. Depois de integração autorizada, reverter os commits da política visual com nova revisão, sem reescrever histórico Git; a reversão não recria PNGs não gerados ou expirados. Os arquivos de dados, cron, workflow Pages, validação pública e Telegram não são alterados neste incremento.
+

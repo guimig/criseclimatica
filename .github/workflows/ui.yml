@@ -49,7 +49,7 @@ jobs:
         id: browser_tests
         run: |
           status=0
-          for suite in dashboard chart_improvements details campus_station forecasts essential multisource publication_refresh; do
+          for suite in evidence_smoke dashboard chart_improvements details campus_station forecasts essential multisource publication_refresh; do
             echo "::group::Browser suite: $suite"
             if ! /tmp/weather-browser/bin/python "tests/ui_${suite}.py"; then
               echo "::error::Browser suite failed: $suite"
