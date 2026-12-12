@@ -1,7 +1,10 @@
 """Opt-in visual evidence; diagnostic captures must never replace a test failure."""
+from collections import Counter
 from contextlib import contextmanager
+import hashlib
 import os
 from pathlib import Path
+import struct
 import sys
 
 OUTPUT = Path(__file__).resolve().parents[1] / "ui-artifacts"
@@ -39,3 +42,42 @@ def failure_evidence(browser, suite):
         except Exception as error:
             print(f"Could not inspect {suite}: {type(error).__name__}", file=sys.stderr)
         raise
+
+
+def summarize_evidence(root):
+    """Read-only PNG metadata; IHDR inspection is not full image validation."""
+    paths = sorted(root.rglob("*.png"))
+    dimensions, digests = Counter(), Counter()
+    known_bytes = unreadable = invalid_header = 0
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            unreadable += 1
+            continue
+        try:
+            with path.open("rb") as source:
+                header = source.read(24)
+                source.seek(0)
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+                amount = os.fstat(source.fileno()).st_size
+        except OSError:
+            unreadable += 1
+            continue
+        known_bytes += amount
+        digests[digest] += 1
+        if len(header) != 24 or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
+            invalid_header += 1
+            continue
+        width, height = struct.unpack(">II", header[16:24])
+        if not (0 < width < 2**31 and 0 < height < 2**31):
+            invalid_header += 1
+            continue
+        dimensions[f"{width}x{height}"] += 1
+    return {
+        "png_count": len(paths),
+        "failure_png_count": sum(p.relative_to(root).parts[0] == "failures" for p in paths),
+        "known_local_bytes": known_bytes,
+        "dimensions": dict(sorted(dimensions.items())),
+        "exact_duplicate_files": sum(count - 1 for count in digests.values()),
+        "unreadable": unreadable,
+        "invalid_header": invalid_header,
+    }
