@@ -3,7 +3,7 @@
 CI installs pinned Playwright in an isolated environment. Run directly after
 installing the browser to inspect 390 px and 1440 px layouts and screenshots.
 """
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from threading import Thread
 from ui_style_system import check_style_system
+from ui_evidence import capture, failure_capture, failure_evidence
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'ui-artifacts'
@@ -118,8 +119,9 @@ def main():
     from playwright.sync_api import sync_playwright
     OUTPUT.mkdir(exist_ok=True)
     data = fixture()
-    with server() as url, sync_playwright() as playwright:
+    with server() as url, sync_playwright() as playwright, ExitStack() as evidence:
         browser = playwright.chromium.launch()
+        evidence.enter_context(failure_evidence(browser, "dashboard"))
         errors = []
         for width, height in [(1440, 1150), (390, 844)]:
             context = browser.new_context(viewport={'width': width, 'height': height}, color_scheme='light')
@@ -131,7 +133,7 @@ def main():
             try:
                 check_layout(page)
             except Exception:
-                page.screenshot(path=str(OUTPUT/f'failure-{width}.png'), full_page=True)
+                failure_capture(page, f'dashboard-{width}', full_page=True)
                 raise
             if width == 1440:
                 a, b = page.locator('#observed-panel').bounding_box(), page.locator('#forecast-panel').bounding_box()
@@ -141,11 +143,11 @@ def main():
             else:
                 a, b = page.locator('#observed-panel').bounding_box(), page.locator('#forecast-panel').bounding_box()
                 assert b['y'] > a['y'] + a['height'], 'Mobile graphs must stack'
-            page.screenshot(path=str(OUTPUT/f'attention-light-{width}.png'), full_page=True)
+            capture(page, path=str(OUTPUT/f'attention-light-{width}.png'), full_page=True)
             page.locator('#theme-toggle').click()
             assert page.locator('html').get_attribute('data-theme') == 'dark'
             check_style_system(page)
-            page.screenshot(path=str(OUTPUT/f'attention-dark-{width}.png'), full_page=True)
+            capture(page, path=str(OUTPUT/f'attention-dark-{width}.png'), full_page=True)
             context.close()
         # Positive routine data may show descriptive green; missing/expired data may not.
         policy = data['dashboard.json']['assessment']
@@ -188,7 +190,7 @@ def main():
         assert 'Joinville' in page.locator('#bordering-alerts-preview').inner_text()
         assert 'Araquari não incluída' in page.locator('#bordering-alerts-preview').inner_text()
         assert bordering.evaluate("(node) => getComputedStyle(node).borderLeftColor")=='rgb(207, 116, 30)'
-        page.screenshot(path=str(OUTPUT/'bordering-collapsed-orange-light-1440.png'),full_page=True)
+        capture(page, path=str(OUTPUT/'bordering-collapsed-orange-light-1440.png'),full_page=True)
         bordering.locator(':scope > summary').click()
         assert bordering.get_attribute('open') is not None
         assert page.locator('#bordering-alerts-content').is_visible()
@@ -200,7 +202,7 @@ def main():
         assert 'Rajadas de vento' in page.locator('#bordering-alerts .inmet-readable-body').inner_text()
         page.evaluate('renderBorderingAlerts()')
         assert bordering.get_attribute('open') is not None, 'Refresh must preserve disclosure choice'
-        page.screenshot(path=str(OUTPUT/'normality-with-bordering-danger-light-1440.png'), full_page=True)
+        capture(page, path=str(OUTPUT/'normality-with-bordering-danger-light-1440.png'), full_page=True)
         bordering.locator(':scope > summary').click()
         assert bordering.get_attribute('open') is None
         # Mixed severity: strongest official level colors the collapsed frame red.
@@ -219,7 +221,7 @@ def main():
         assert 'Barra Velha' in page.locator('#bordering-alerts-preview').inner_text()
         assert page.locator('#bordering-alerts').evaluate("(node) => getComputedStyle(node).borderLeftColor")=='rgb(197, 61, 70)'
         assert not page.locator('#bordering-alerts-content').is_visible()
-        page.screenshot(path=str(OUTPUT/'bordering-collapsed-red-light-1440.png'),full_page=True)
+        capture(page, path=str(OUTPUT/'bordering-collapsed-red-light-1440.png'),full_page=True)
         page.locator('#bordering-alerts > summary').click()
         assert page.locator('#bordering-alerts-content article').count()==2
         assert {row.get_attribute('data-severity') for row in page.locator('#bordering-alerts-content article').all()}=={'perigo','grande-perigo'}
@@ -279,7 +281,7 @@ def main():
             assert page.locator('#inmet-notices .notice-entry').first.get_attribute('open') is None
             assert not page.locator('#inmet-notices .notice-entry-body').first.is_visible()
             assert 'Horário a conferir' in page.locator('#inmet-notices .notice-entry-subtitle').first.inner_text()
-            page.screenshot(path=str(OUTPUT/f'compact-notices-{width}.png'),full_page=True)
+            capture(page, path=str(OUTPUT/f'compact-notices-{width}.png'),full_page=True)
             page.locator('#epagri-notices .notice-entry > summary').first.click()
             page.locator('#inmet-notices .notice-entry > summary').first.click()
             assert page.locator('#bordering-alerts').is_visible()
@@ -301,13 +303,13 @@ def main():
                 check_style_system(page);assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 expected_color='rgb(239, 172, 112)' if theme=='dark' else 'rgb(207, 116, 30)'
                 assert page.locator('#bordering-alerts').evaluate("(node) => getComputedStyle(node).borderLeftColor")==expected_color
-                page.screenshot(path=str(OUTPUT/f'bordering-collapsed-{theme}-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'bordering-collapsed-{theme}-{width}.png'),full_page=True)
                 page.locator('#bordering-alerts > summary').click()
                 assert page.locator('#bordering-alerts-content').is_visible()
-                page.screenshot(path=str(OUTPUT/f'positive-notices-{theme}-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'positive-notices-{theme}-{width}.png'),full_page=True)
                 page.locator('#bordering-alerts > summary').click()
                 page.locator('#level-explain').click();page.locator('#detail-dialog').wait_for();check_style_system(page)
-                page.screenshot(path=str(OUTPUT/f'risk-explanation-{theme}-{width}.png'))
+                capture(page, path=str(OUTPUT/f'risk-explanation-{theme}-{width}.png'))
                 page.get_by_role('button',name='Fechar explicação').click()
             # Refresh preserves the reader's source and individual disclosure choices.
             page.locator('#refresh').click();page.wait_for_function('!panel.loading')

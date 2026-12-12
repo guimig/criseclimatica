@@ -1,4 +1,6 @@
 """Actual Chromium checks for topic navigation and rich station data (CI only)."""
+from contextlib import ExitStack
+from ui_evidence import capture, failure_capture, failure_evidence
 from datetime import datetime, timezone, timedelta
 import json
 from pathlib import Path
@@ -68,8 +70,9 @@ def main():
              'summary':'Contexto regional de teste.','assessment_text':'Informações regionais para Santa Catarina.',
              'validity_status':'not_verified_from_publication_date'}
     data['data/defesa_civil_sc.json'].update(status='available',checked_at=now.isoformat(),last_successful_check=now.isoformat(),publications=[alert,monitor])
-    with server() as url,sync_playwright() as playwright:
+    with server() as url,sync_playwright() as playwright, ExitStack() as evidence:
         browser=playwright.chromium.launch()
+        evidence.enter_context(failure_evidence(browser, "details"))
         for width,height in [(1440,1100),(768,1050),(390,844),(320,900)]:
             context=browser.new_context(viewport={'width':width,'height':height},color_scheme='light')
             requests=[]
@@ -98,9 +101,9 @@ def main():
                 assert '120H' in extra.inner_text()
                 extra.locator('summary').click()
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), 'Details overflow'
-                page.screenshot(path=str(OUTPUT/f'details-observations-light-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'details-observations-light-{width}.png'),full_page=True)
                 page.locator('#theme-toggle').click()
-                page.screenshot(path=str(OUTPUT/f'details-observations-dark-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'details-observations-dark-{width}.png'),full_page=True)
                 # First visit requests topic dependencies; revisits reuse the same publication.
                 for name in ['Visão geral','Previsões','Avisos','Histórico e redes','Fontes','Medições']:
                     page.get_by_role('tab',name=name,exact=True).click()
@@ -115,7 +118,7 @@ def main():
                         panel=page.locator('[data-explore-panel]:visible')
                         panel.locator('details').evaluate_all("els=>els.forEach(el=>el.open=true)")
                         check_style_system(page)
-                        page.screenshot(path=str(OUTPUT/f'style-{page.locator("[data-explore-panel]:visible").get_attribute("data-explore-panel")}-{theme}-{width}.png'),full_page=True)
+                        capture(page, path=str(OUTPUT/f'style-{page.locator("[data-explore-panel]:visible").get_attribute("data-explore-panel")}-{theme}-{width}.png'),full_page=True)
                         panel.locator('details').evaluate_all("els=>els.forEach(el=>el.open=false)")
                 before=requests.count('cptec.json')
                 page.get_by_role('tab',name='Previsões',exact=True).click()
@@ -165,7 +168,7 @@ def main():
                 assert page.get_by_role('tab',name='Visão geral',exact=True).get_attribute('aria-selected')=='true'
                 assert not errors,errors
             except Exception:
-                page.screenshot(path=str(OUTPUT/f'details-failure-{width}.png'),full_page=True)
+                failure_capture(page, f'details-{width}', full_page=True)
                 raise
             finally:
                 context.close()

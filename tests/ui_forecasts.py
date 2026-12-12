@@ -1,5 +1,7 @@
 """Browser regression for multi-model attribution, controls and mobile text."""
 import json
+from contextlib import ExitStack
+from ui_evidence import capture, failure_capture, failure_evidence
 from datetime import datetime, timedelta, timezone
 from ui_dashboard import fixture, server, OUTPUT
 from ui_details import datasets
@@ -34,8 +36,9 @@ def main():
     details=datasets();details['data/forecast_comparison.json']=comp
     details['data/latest.json']['generated_at']=comp['generated_at']
     OUTPUT.mkdir(exist_ok=True)
-    with server() as url,sync_playwright() as pw:
+    with server() as url,sync_playwright() as pw, ExitStack() as evidence:
         browser=pw.chromium.launch()
+        evidence.enter_context(failure_evidence(browser, "forecasts"))
         for width in (320,390,768,1440):
             context=browser.new_context(viewport={'width':width,'height':1000})
             requests=[]
@@ -66,7 +69,7 @@ def main():
                     if width<620:
                         for selector in ['.level-reason','.coverage-copy','.weather-panel .chart-caption']:
                             assert page.locator(selector).first.evaluate('el=>parseFloat(getComputedStyle(el).fontSize)')>=14,selector
-                    page.screenshot(path=str(OUTPUT/f'comparison-home-{theme}-{width}.png'),full_page=True)
+                    capture(page, path=str(OUTPUT/f'comparison-home-{theme}-{width}.png'),full_page=True)
                 requests.clear()
                 page.goto(url+'dados.html#model-comparison');page.locator('#model-comparison svg.weather-chart').wait_for()
                 page.wait_for_function('!state.topicLoading')
@@ -91,11 +94,11 @@ def main():
                     assert page.locator('.comparison-tooltip').is_visible()
                     assert 'ECMWF' in page.locator('.comparison-tooltip').inner_text()
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),f'Details overflow {width}'
-                page.screenshot(path=str(OUTPUT/f'comparison-details-light-{width}.png'),full_page=True)
-                page.locator('#theme-toggle').click();page.screenshot(path=str(OUTPUT/f'comparison-details-dark-{width}.png'),full_page=True)
+                capture(page, path=str(OUTPUT/f'comparison-details-light-{width}.png'),full_page=True)
+                page.locator('#theme-toggle').click();capture(page, path=str(OUTPUT/f'comparison-details-dark-{width}.png'),full_page=True)
                 assert not errors,errors
             except Exception:
-                page.screenshot(path=str(OUTPUT/f'comparison-failure-{width}.png'),full_page=True);raise
+                failure_capture(page, f'forecasts-{width}', full_page=True);raise
             finally:context.close()
         browser.close()
     print('Forecast comparison UX passed: 320/390/768/1440px, models, hours, keyboard, themes, control placement and mobile text.')
