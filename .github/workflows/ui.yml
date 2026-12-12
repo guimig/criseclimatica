@@ -44,7 +44,8 @@ jobs:
         run: |
           python -m venv /tmp/weather-browser
           /tmp/weather-browser/bin/pip install playwright==1.56.0
-          /tmp/weather-browser/bin/playwright install --with-deps chromium
+          # All CI suites use the default headless shell.
+          /tmp/weather-browser/bin/playwright install --with-deps --only-shell chromium
       - name: Check dashboard interactions and responsive layout
         id: browser_tests
         run: |
@@ -79,15 +80,19 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
+          import json
           import os
+          import sys
 
-          root = Path("ui-artifacts")
-          images = list(root.rglob("*.png"))
-          failures = list((root / "failures").glob("*.png"))
+          sys.path.insert(0, "tests")
+          from ui_evidence import summarize_evidence
+
+          line = json.dumps(summarize_evidence(Path("ui-artifacts")), sort_keys=True)
+          print("Visual evidence inventory: " + line)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               print("### Visual evidence", file=summary)
               print(f"Mode: {os.environ['UI_EVIDENCE_MODE']}", file=summary)
-              print(f"Local PNGs: {len(images)} ({sum(p.stat().st_size for p in images)} bytes)", file=summary)
-              print(f"Failure PNGs: {len(failures)}; uploaded ZIP size is measured separately.", file=summary)
-              print("Missing screenshots do not imply successful tests; check browser suite results.", file=summary)
+              print(line, file=summary)
+              print("Dimensions from PNG IHDR; duplicates by SHA-256; no files removed.", file=summary)
+              print("Local bytes differ from uploaded ZIP bytes; missing images do not imply success.", file=summary)
           PY
