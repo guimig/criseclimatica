@@ -1,5 +1,6 @@
 """Unit coverage for evidence modes, failure handling and no-file cases."""
 import os
+import struct
 from pathlib import Path
 import tempfile
 import unittest
@@ -71,6 +72,44 @@ class UiEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "before page"):
             with evidence.failure_evidence(browser, "synthetic"):
                 raise AssertionError("before page")
+
+
+    def test_empty_evidence_inventory(self):
+        report = evidence.summarize_evidence(self.root)
+        self.assertEqual(report, {
+            "png_count": 0, "failure_png_count": 0, "known_local_bytes": 0,
+            "dimensions": {}, "exact_duplicate_files": 0,
+            "unreadable": 0, "invalid_header": 0,
+        })
+
+    def test_evidence_inventory_counts_dimensions_and_exact_duplicates(self):
+        prefix = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+        first = prefix + struct.pack(">II", 320, 240) + b"fixture-one"
+        second = prefix + struct.pack(">II", 1440, 4000) + b"fixture-two"
+        (self.root / "failures").mkdir()
+        (self.root / "a.png").write_bytes(first)
+        (self.root / "failures" / "b.png").write_bytes(first)
+        (self.root / "c.png").write_bytes(second)
+        report = evidence.summarize_evidence(self.root)
+        self.assertEqual(report["png_count"], 3)
+        self.assertEqual(report["failure_png_count"], 1)
+        self.assertEqual(report["dimensions"], {"320x240": 2, "1440x4000": 1})
+        self.assertEqual(report["exact_duplicate_files"], 1)
+        self.assertEqual(report["known_local_bytes"], 2 * len(first) + len(second))
+        self.assertEqual(report["invalid_header"], 0)
+        self.assertEqual(len(list(self.root.rglob("*.png"))), 3)
+
+    def test_invalid_png_headers_are_reported_without_deleting_files(self):
+        prefix = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+        fixtures = [b"not a png", prefix + struct.pack(">II", 0, 240),
+                    prefix + struct.pack(">II", 2**31, 240)]
+        for index, raw in enumerate(fixtures):
+            (self.root / f"invalid-{index}.png").write_bytes(raw)
+        report = evidence.summarize_evidence(self.root)
+        self.assertEqual(report["invalid_header"], 3)
+        self.assertEqual(report["known_local_bytes"], sum(map(len, fixtures)))
+        self.assertEqual(report["dimensions"], {})
+        self.assertEqual(len(list(self.root.glob("*.png"))), 3)
 
 
 if __name__ == "__main__":
